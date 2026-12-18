@@ -199,6 +199,10 @@ freefall run --live --text "search for Jev in the browser" \
   --provider openrouter:anthropic/claude-haiku-5.5 --decider openai:gpt-6-luna
 ```
 
+For a text-only conversation, run `freefall chat` with the configured planner or choose one with `freefall chat --provider ollama:your-model`. Enter a question, then follow up on the answer. The command sends your current question and up to eight previous exchanges (24,000 characters of history) to that provider. It prints replies as text, with no screen capture or desktop actions.
+
+Use `/history` to see retained exchanges, `/undo` to remove the last pair, `/clear` to start over, and `/exit` to quit. History lives in this process. Failed, empty and incomplete replies stay out of the next request.
+
 Talk instead of typing:
 
 ```bash

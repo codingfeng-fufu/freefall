@@ -1229,6 +1229,15 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
         raise
 
 
+def cmd_chat(args) -> int:
+    from .chat import chat
+
+    try:
+        return asyncio.run(chat(_config_from_args(args)))
+    except KeyboardInterrupt:
+        return 130
+
+
 def cmd_run(args) -> int:
     cfg = _config_from_args(args)
     # A blank path is falsy below and would quietly fall back to the mic or --text.
@@ -1495,6 +1504,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     r.add_argument("--quiet", action="store_true", help="hide mapped OS events")
     r.set_defaults(func=cmd_run)
+
+    chat = sub.add_parser("chat", help="ask follow-up questions in a text-only conversation")
+    chat.add_argument("--config", help="TOML config path")
+    chat.add_argument("--provider", help="vendor:model (defaults to the configured planner)")
+    chat.set_defaults(func=cmd_chat)
 
     d = sub.add_parser("doctor", help="check permissions, keys and providers")
     common(d)
