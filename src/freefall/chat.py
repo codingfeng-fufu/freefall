@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
+from copy import deepcopy
 
 from .brain.stream_guard import StreamGuard
+from .chat_profile import Profile
 from .config import Config, ConfigError, split_spec
 from .conversation import Conversation, Topics
 from .providers import Provider, ProviderError
@@ -39,6 +41,7 @@ def _write(text: str) -> None:
 
 
 HELP = (
+    "/purge text  /reload (saved profiles only)\n"
     "/remember name = value  /pins  /unpin name\n"
     "/new [title]  /topics  /switch N  /rename title  /close\n"
     "/context [1-8]  /once question  /history  /undo  /clear  /exit\n"
@@ -60,14 +63,17 @@ def _display_pins(history: Conversation) -> None:
         _write(f"Pin: {name} = {value}\n")
 
 
-def _command(topics: Topics, command: str, argument: str) -> None:
+MUTATIONS = {"/new", "/switch", "/rename", "/close", "/remember", "/unpin", "/purge", "/clear", "/undo"}
+
+
+def _command(topics: Topics, command: str, argument: str, *, write: Callable[[str], None] = _write) -> None:
     history = topics.current
-    if argument and command not in {"/new", "/rename", "/switch", "/context", "/remember", "/unpin"}:
+    if argument and command not in {"/new", "/rename", "/switch", "/context", "/remember", "/unpin", "/purge"}:
         raise ValueError("Unexpected argument. Use /help for commands.")
     if command == "/topics":
         for number, topic in topics.by_id.items():
             mark = "*" if number == topics.active else " "
-            _write(
+            write(
                 f"{mark} {number}  {topic.title or 'Untitled'}  ({len(topic.context)} of {len(topic.turns)} turns in context)\n"
             )
     elif command == "/new":
@@ -85,10 +91,13 @@ def _command(topics: Topics, command: str, argument: str) -> None:
         if not sep:
             raise ValueError("Use /remember name = value.")
         history.pins.put(name, value)
-        _write(f"Pinned {name.strip()} to this topic until exit.\n")
+        write(f"Pinned {name.strip()} to this topic.\n")
+    elif command == "/purge":
+        removed = history.purge(argument)
+        write(f"Removed {removed} matching records from this topic.\n")
     elif command == "/unpin":
         history.pins.remove(argument)
-        _write("Pin removed. Previous exchanges remain in /history.\n")
+        write("Pin removed. Previous exchanges remain in /history.\n")
     elif command == "/pins":
         _display_pins(history)
     elif command == "/context":
@@ -96,7 +105,7 @@ def _command(topics: Topics, command: str, argument: str) -> None:
             if not argument.isdecimal() or len(argument) > 2:
                 raise ValueError("Use /context with a number from 1 to 8.")
             history.use_last(int(argument))
-        _write(f"Next request includes {len(history.context)} previous turns (limit {history.limit}).\n")
+        write(f"Next request includes {len(history.context)} previous turns (limit {history.limit}).\n")
         if not argument:
             _display_pins(history)
             _display(history.context)
@@ -105,28 +114,33 @@ def _command(topics: Topics, command: str, argument: str) -> None:
         _display(history.turns)
     elif command == "/clear":
         history.clear()
-        _write("Conversation cleared.\n")
+        write("Conversation cleared.\n")
     elif command == "/undo":
-        _write("Last exchange removed.\n" if history.undo() else "No exchanges to remove.\n")
+        write("Last exchange removed.\n" if history.undo() else "No exchanges to remove.\n")
     elif command == "/help":
-        _write(HELP)
+        write(HELP)
     else:
         raise ValueError("Unknown or incomplete command. Use /help.")
     if command in {"/new", "/switch", "/rename", "/close"}:
-        _write(f"Topic {topics.active}: {topics.current.title or 'Untitled'}\n")
+        write(f"Topic {topics.active}: {topics.current.title or 'Untitled'}\n")
 
 
-async def chat(cfg: Config) -> int:
+async def chat(cfg: Config, *, memory: str | None = None) -> int:
     from .providers import VENDORS, get_provider
 
     vendor, _ = split_spec(cfg.provider)
     if VENDORS.get(vendor) in {"chatgpt", "gemini_live", "gemini_computer_use", "openai_realtime"}:
         raise ConfigError("chat requires a text provider, e.g. --provider ollama:your-model")
-    topics = Topics()
+    try:
+        profile = Profile(cfg, memory) if memory is not None else None
+        topics = profile.load() if profile else Topics()
+    except (OSError, ValueError) as exc:
+        raise ConfigError(str(exc)) from exc
     provider = get_provider(cfg.provider, cfg)
     interactive = sys.stdin.isatty()
     if interactive:
-        _write(f"Chat with {cfg.provider}. Topics last until exit. /help for commands.\n")
+        mode = "Encrypted profile. Changes are saved automatically." if profile else "Topics last until exit."
+        _write(f"Chat with {cfg.provider}. {mode} /help for commands.\n")
     exit_code = 0
     try:
         while True:
@@ -153,12 +167,33 @@ async def chat(cfg: Config) -> int:
                     history = Conversation()
                 else:
                     try:
-                        _command(topics, command, argument)
-                    except ValueError as exc:
-                        print(f"chat: {exc}", file=sys.stderr)
+                        if command == "/reload" and profile and not argument:
+                            topics = profile.load()
+                            _write("Profile reloaded.\n")
+                        elif profile and (command in MUTATIONS or (command == "/context" and argument)):
+                            updated = deepcopy(topics)
+                            feedback = []
+                            _command(updated, command, argument, write=feedback.append)
+                            profile.save(updated)
+                            topics = updated
+                            for message in feedback:
+                                _write(message)
+                        else:
+                            _command(topics, command, argument)
+                    except (ValueError, OSError) as exc:
+                        if isinstance(exc, OSError):
+                            exit_code = 1
+                        print(f"chat: {error_text(exc)}", file=sys.stderr)
                     continue
             try:
-                await reply(provider, history, question, _write)
+                if profile and history is topics.current:
+                    profile.store.check()
+                    updated = deepcopy(topics)
+                    await reply(provider, updated.current, question, _write)
+                    profile.save(updated)
+                    topics = updated
+                else:
+                    await reply(provider, history, question, _write)
             except Exception as exc:
                 exit_code = 1
                 print(f"chat: {error_text(exc)}", file=sys.stderr)

@@ -201,9 +201,13 @@ freefall run --live --text "search for Jev in the browser" \
 
 For a text-only conversation, run `freefall chat` with the configured planner or choose one with `freefall chat --provider ollama:your-model`. Enter a question, then follow up on the answer. The command sends your current question and up to eight previous exchanges (24,000 characters of history) to that provider. It prints replies as text, with no screen capture or desktop actions.
 
-Use `/new Travel` to start a topic, `/topics` to list them and `/switch 1` to return. Each of up to 12 topics has its own history. `/rename Title` changes the current title and `/close` discards that topic. All topics expire on exit.
+Use `/new Travel` to start a topic, `/topics` to list them and `/switch 1` to return. Each of up to 12 topics has its own history. `/rename Title` changes the current title and `/close` discards that topic. By default all topics expire on exit.
 
-Pin a short fact for the current topic with `/remember project = Cedar`. The pin survives the eight-exchange window. Reuse its name to update it, list pins with `/pins`, or remove one with `/unpin project`. Up to 12 pins (240 characters each) accompany normal questions as quoted user data. Removing a pin keeps past replies. `/clear` removes both pins and exchanges. Pins expire on exit.
+Pin a short fact for the current topic with `/remember project = Cedar`. The pin survives the eight-exchange window. Reuse its name to update it, list pins with `/pins`, or remove one with `/unpin project`. Up to 12 pins (240 characters each) accompany normal questions as quoted user data. Removing a pin keeps past replies. `/clear` removes both pins and exchanges. Pins follow the lifetime of the topic.
+
+On Windows, `freefall chat --memory work` saves all topics in a local profile under `data_dir/chat`, encrypted for the Windows account. Use the same name, provider, model and endpoint to resume it. `/once question` bypasses the profile for that request. If another window changes the profile, use `/reload` to read it before continuing. A write conflict discards the local change. Repeat the question if its reply could not be saved.
+
+`/purge text` immediately removes matching pins, titles and whole question/answer pairs in the active topic. Matching uses case-insensitive substrings. `/clear` resets that topic's pins and exchanges.
 
 Use `/context` to preview the exchanges the next question will send. `/context 2` limits follow-ups to the last two pairs in this topic. `/once question` sends just that question and leaves history untouched. Use `/history` to see retained exchanges, `/undo` to remove the last pair, `/clear` to start over, and `/exit` to quit. Start a literal slash with `//`. Failed, empty and incomplete replies stay out of the next request.
 

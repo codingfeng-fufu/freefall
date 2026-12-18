@@ -101,6 +101,24 @@ class Conversation:
             old_question, old_answer = self._turns.popleft()
             size -= len(old_question) + len(old_answer)
 
+    def purge(self, term: str) -> int:
+        """Remove matching whole pairs, pins and the title; never split an exchange."""
+        needle = term.strip().casefold()
+        if not needle:
+            raise ValueError("Supply a nonempty search term.")
+        kept = [(q, a) for q, a in self._turns if needle not in q.casefold() and needle not in a.casefold()]
+        removed = len(self._turns) - len(kept)
+        self._turns.clear()
+        self._turns.extend(kept)
+        for name, value in list(self.pins.items.items()):
+            if needle in name.casefold() or needle in value.casefold():
+                self.pins.remove(name)
+                removed += 1
+        if needle in self.title.casefold():
+            self.title = ""
+            removed += 1
+        return removed
+
     def clear(self) -> None:
         self._turns.clear()
         self.pins.items.clear()

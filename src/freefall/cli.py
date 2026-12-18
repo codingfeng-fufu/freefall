@@ -1233,7 +1233,7 @@ def cmd_chat(args) -> int:
     from .chat import chat
 
     try:
-        return asyncio.run(chat(_config_from_args(args)))
+        return asyncio.run(chat(_config_from_args(args), memory=args.memory))
     except KeyboardInterrupt:
         return 130
 
@@ -1508,6 +1508,7 @@ def build_parser() -> argparse.ArgumentParser:
     chat = sub.add_parser("chat", help="ask follow-up questions in a text-only conversation")
     chat.add_argument("--config", help="TOML config path")
     chat.add_argument("--provider", help="vendor:model (defaults to the configured planner)")
+    chat.add_argument("--memory", metavar="PROFILE", help="save and resume an encrypted Windows chat profile")
     chat.set_defaults(func=cmd_chat)
 
     d = sub.add_parser("doctor", help="check permissions, keys and providers")
