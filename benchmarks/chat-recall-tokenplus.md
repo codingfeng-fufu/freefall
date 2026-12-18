@@ -47,6 +47,18 @@ I repeated just the four hybrid calls on the same synthetic profile after adding
 
 Total input for the four hybrid requests fell from 611 to 510 tokens. Output stayed at 14 tokens. This follow-up measures the two known failures and two controls. Other subjects and paraphrases may still retrieve unrelated information. The linked CSV retains the original twelve calls.
 
+## Offline follow-up: shared team names
+
+The original subject check could still send a design team budget when asked for the engineering team budget. I tested [eight English and Chinese budget or database examples](../tests/test_chat_recall.py) in four arrangements each: only the other note, only the requested note, and both insertion orders. For each mode I inspected the 32 outgoing requests after reloading an encrypted Windows profile. The answering provider was a local fake. The hybrid run used the local BGE encoder.
+
+| Requests containing a note | Keyword before → after | Hybrid before → after |
+|---|---:|---:|
+| Other team's note when no matching record existed | 8/8 → 0/8 | 8/8 → 0/8 |
+| Other team's note when both records existed | 16/16 → 0/16 | 2/16 → 0/16 |
+| Requested note when present | 24/24 → 24/24 | 24/24 → 24/24 |
+
+The baseline was [`1a04c9d`](https://github.com/codingfeng-fufu/freefall/commit/1a04c9d175521aca9656c47d7ae956cad3420690). Median warm lookup time over five passes (160 lookups per mode) was 0.22 → 0.26 ms for keywords and 2.05 → 2.09 ms for hybrid recall. These are local timings on short fixtures. The counts measure which notes reached the prompt, independent of how a model might answer.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).

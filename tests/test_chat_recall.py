@@ -231,6 +231,61 @@ def test_unrelated_subjects_stay_out_of_the_next_request(monkeypatch, tmp_path, 
     assert statement in sent[-1][-1]
 
 
+@pytest.mark.parametrize(
+    ("other", "matching", "question"),
+    [
+        (
+            "Our design team budget is 430.",
+            "Our engineering team budget is 870.",
+            "What is the engineering team budget?",
+        ),
+        ("设计团队预算是430元。", "研发团队预算是870元。", "研发团队的预算是多少？"),
+        (
+            "Our finance department budget is 210.",
+            "Our sales department budget is 720.",
+            "What is the budget for the sales department?",
+        ),
+        ("物流部门预算是210元。", "财务部门预算是720元。", "财务部门预算是多少？"),
+        (
+            "Our support group database is Postgres.",
+            "Our analytics group database is SQLite.",
+            "Which database does the analytics group use?",
+        ),
+        ("设计小组数据库选用 Postgres。", "研发小组数据库选用 SQLite。", "研发小组使用什么数据库？"),
+        ("Our team A budget is 430.", "Our team B budget is 870.", "What is the team B budget?"),
+        ("甲团队预算是430元。", "乙团队预算是870元。", "乙团队预算是多少？"),
+    ],
+)
+@pytest.mark.parametrize("order", ["other-only", "matching-first", "matching-last"])
+def test_shared_group_label_does_not_identify_the_subject(monkeypatch, tmp_path, other, matching, question, order):
+    notes = [other]
+    if order != "other-only":
+        notes.insert(0 if order == "matching-first" else 1, matching)
+    sent = chat(monkeypatch, tmp_path, ["/recall on", *notes, *(["next"] * 8), question])
+    prompt = sent[-1][-1]
+    assert other not in prompt
+    if order == "other-only":
+        assert prompt == question
+    else:
+        assert matching in prompt
+
+
+@pytest.mark.parametrize(
+    ("question", "matching", "other"),
+    [
+        ("What is the team budget?", "Our team budget is 200.", "Our travel budget is 400."),
+        ("团队预算是多少？", "团队预算是200元。", "差旅预算是400元。"),
+        ("What is the design budget?", "Our design team budget is 200.", "Our sales team budget is 400."),
+        ("研发预算是多少？", "研发团队预算是200元。", "设计团队预算是400元。"),
+    ],
+)
+def test_group_filter_preserves_matching_notes_with_tied_scores(question, matching, other):
+    recall = Recall()
+    recall.enabled = True
+    recall.notes = [other, matching]
+    assert recall.select(question, lambda q, notes: [0.90, 0.90]) == [(2, matching)]
+
+
 def test_rejecting_a_different_database_cannot_promote_an_unrelated_note():
     recall = Recall()
     recall.enabled = True
