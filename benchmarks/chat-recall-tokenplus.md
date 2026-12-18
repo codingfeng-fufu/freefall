@@ -34,6 +34,19 @@ I selected these cases from an earlier 18-question local run to investigate two 
 
 The provider reported **1,525 input and 35 output tokens** in total. Median time from entering `reply` to completing the answer was **573.9 ms** across all 12 calls. This includes the profile check, lookup, network and generation. I inspected retrieval before timing each call, so the encoder was warm. Timings exclude profile setup and model loading.
 
+## Follow-up after filtering by subject
+
+I repeated just the four hybrid calls on the same synthetic profile after adding a subject check for database and budget questions. The unrelated notes from Q15 and Q16 disappeared from the outbound messages. The two positive questions kept their original supporting facts. All four responses finished successfully.
+
+| Case | Earlier note sent after the change | Answer | Input tokens before → after |
+|---|---|---|---:|
+| Q01 | Project codename | 云岬472 | 153 → 153 |
+| Q08 | Test device budget | 3,850 yuan | 155 → 155 |
+| Q15 | None | Unknown | 149 → 100 |
+| Q16 | None | Unknown | 154 → 102 |
+
+Total input for the four hybrid requests fell from 611 to 510 tokens. Output stayed at 14 tokens. This follow-up measures the two known failures and two controls. Other subjects and paraphrases may still retrieve unrelated information. The linked CSV retains the original twelve calls.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).

@@ -164,3 +164,99 @@ def test_clear_and_purge_remove_earlier_notes_and_app_data():
 def test_invalid_recall_data_fails_closed(bad):
     with pytest.raises(ValueError):
         Recall().restore(bad)
+
+
+@pytest.mark.parametrize("gap", [0, 8])
+def test_correction_while_paused_invalidates_old_value_without_learning_new_one(monkeypatch, tmp_path, gap):
+    question = "When is our meeting?"
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        [
+            "/recall on",
+            "Our meeting is Monday.",
+            "Our database is Postgres.",
+            *(["next"] * 8),
+            "/recall off",
+            "Our meeting is Friday.",
+            *(["next"] * gap),
+            "/recall on",
+            "/once " + question,
+            question,
+            "What is our database?",
+        ],
+    )
+    assert sent[-3] == [question]
+    assert "Monday" not in str(sent[-2])
+    assert ("Our meeting is Friday." in sent[-2]) == (gap == 0)
+    assert "Friday" not in sent[-2][-1]
+    assert "Postgres" in sent[-1][-1]
+
+
+def test_paused_prompts_cannot_be_mined_later_even_after_purge_or_undo():
+    history = Conversation(max_turns=3)
+    history.append("Our launch is July.", "ok")
+    history.recall.enabled = True
+    history.append("Our location is Zurich.", "ok")
+    history.recall.enabled = False
+    history.append("Our address is private.", "ok")
+    history.undo()
+    history.purge("July")
+    history.append("Our budget is 1234.", "ok")
+    history.recall.enabled = True
+    for _ in range(4):
+        history.append("filler", "ok")
+    assert history.recall.notes == ["Our location is Zurich."]
+
+
+@pytest.mark.parametrize(
+    ("statement", "wrong", "right"),
+    [
+        ("订单数据库选用 PostgreSQL 16。", "库存系统使用什么数据库？", "订单的数据库是什么版本？"),
+        ("单台测试机预算是3850元。", "云服务器每月的预算是多少？", "测试机预算是多少？"),
+        ("我们的仓储数据库是 SQLite。", "支付系统使用什么数据库？", "仓储系统使用什么数据库？"),
+        ("Our design budget is 430.", "What is our travel budget?", "What is our design budget?"),
+        ("Our billing database is Postgres.", "Which database does inventory use?", "Which database does billing use?"),
+    ],
+)
+@pytest.mark.parametrize("semantic", [False, True])
+def test_unrelated_subjects_stay_out_of_the_next_request(monkeypatch, tmp_path, statement, wrong, right, semantic):
+    def scorer(path, warn):
+        return lambda question, notes: [0.85] * len(notes)
+
+    monkeypatch.setattr("freefall.chat.local_scorer", scorer)
+    args = ["--recall-model", str(tmp_path)] if semantic else []
+    sent = chat(monkeypatch, tmp_path, ["/recall on", statement, *(["next"] * 8), wrong, right], *args)
+    assert sent[-2][-1] == wrong
+    assert statement in sent[-1][-1]
+
+
+def test_rejecting_a_different_database_cannot_promote_an_unrelated_note():
+    recall = Recall()
+    recall.enabled = True
+    recall.notes = ["订单数据库选用 PostgreSQL 16。", "我们使用 GB18030 导出旧版系统账单。"]
+    assert recall.select("库存系统使用什么数据库？", lambda q, notes: [0.59, 0.50]) == []
+    recall.notes.append("库存数据库使用 SQLite。")
+    assert recall.select("库存系统使用什么数据库？", lambda q, notes: [0.88, 0.50, 0.76]) == [(3, recall.notes[2])]
+
+
+def test_a_question_during_pause_does_not_clear_a_saved_value():
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    history.append("Our meeting is Monday.", "ok")
+    history.append("next", "ok")
+    history.recall.enabled = False
+    history.append("Our meeting is Friday?", "no")
+    history.recall.enabled = True
+    assert history.recall.select("meeting") == [(1, "Our meeting is Monday.")]
+
+
+def test_paused_correction_during_bulk_eviction_blocks_the_earlier_value():
+    history = Conversation(max_chars=70)
+    history.recall.enabled = True
+    history.append("Our meeting is Monday.", "ok")
+    history.recall.enabled = False
+    history.append("Our meeting is Friday.", "ok")
+    history.recall.enabled = True
+    history.append("x" * 62, "ok")
+    assert not history.recall.notes

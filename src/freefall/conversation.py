@@ -56,7 +56,7 @@ class Conversation:
         self.recall = Recall()
         self.apps: dict[str, Conversation] = {}
         self.active_app = ""
-        self._turns: deque[tuple[str, str]] = deque(maxlen=max_turns)
+        self._turns: deque[tuple[str, str, bool]] = deque(maxlen=max_turns)
         self._max_chars = max_chars
         self._max_turns = max_turns
         self._limit = max_turns
@@ -74,7 +74,28 @@ class Conversation:
 
     @property
     def turns(self) -> tuple[tuple[str, str], ...]:
-        return tuple(self._turns)
+        return tuple((question, answer) for question, answer, _ in self._turns)
+
+    @property
+    def recall_allowed(self) -> tuple[bool, ...]:
+        return tuple(allowed for _, _, allowed in self._turns)
+
+    def restore_recall(self, data: dict, allowed: list[bool] | None) -> None:
+        self.recall.restore(data)
+        # Older profiles lack per-turn consent. Keep their history, without mining it later.
+        if allowed is None:
+            allowed = [False] * len(self._turns)
+        if (
+            not isinstance(allowed, list)
+            or len(allowed) != len(self._turns)
+            or any(type(v) is not bool for v in allowed)
+        ):
+            raise ValueError("Invalid recall flags")
+        self._turns = deque(
+            ((q, a, flag) for (q, a), flag in zip(self.turns, allowed, strict=True)), maxlen=self._max_turns
+        )
+        for question, _ in self.turns:
+            self.recall.forget_field(question)
 
     @property
     def limit(self) -> int:
@@ -116,27 +137,34 @@ class Conversation:
     def append(self, question: str, answer: str) -> None:
         if not question.strip() or not answer.strip():
             return
-        previous = self.turns
-        self._turns.append((question, answer))
-        size = sum(len(q) + len(a) for q, a in self._turns)
+        previous = tuple(self._turns)
+        self._turns.append((question, answer, self.recall.enabled))
+        size = sum(len(q) + len(a) for q, a, _ in self._turns)
         while size > self._max_chars:
-            old_question, old_answer = self._turns.popleft()
+            old_question, old_answer, _ = self._turns.popleft()
             size -= len(old_question) + len(old_answer)
         if self.recall.enabled and self._turns:
             retired = len(previous) + 1 - len(self._turns)
-            fields = {field_name(q) for q, _ in self._turns}
-            for prompt, _ in previous[:retired]:
+            fields = {field_name(q) for q, _, _ in self._turns}
+            for prompt, _, allowed in previous[:retired]:
+                # Several pairs can leave together under the character limit.
+                # A paused correction still supersedes any earlier retired value.
+                self.recall.forget_field(prompt)
                 field = field_name(prompt)
-                if not field or field not in fields:
+                if allowed and (not field or field not in fields):
                     self.recall.retire(prompt, self.pins.items)
-            self.recall.forget_field(question)
+        self.recall.forget_field(question)
 
     def purge(self, term: str) -> int:
         """Remove matching whole pairs, pins and the title; never split an exchange."""
         needle = term.strip().casefold()
         if not needle:
             raise ValueError("Supply a nonempty search term.")
-        kept = [(q, a) for q, a in self._turns if needle not in q.casefold() and needle not in a.casefold()]
+        kept = [
+            (q, a, allowed)
+            for q, a, allowed in self._turns
+            if needle not in q.casefold() and needle not in a.casefold()
+        ]
         removed = len(self._turns) - len(kept)
         self._turns.clear()
         self._turns.extend(kept)

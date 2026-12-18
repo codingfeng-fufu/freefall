@@ -217,6 +217,10 @@ On Windows, `freefall chat --memory work` saves all topics in a local profile un
 
 With `/recall on`, the current topic keeps up to 96 short statements from your earlier prompts as they leave the eight-turn window. A follow-up includes up to three matching notes as quoted user data. Use `/recall your question` to preview the matches, `/notes` to inspect them, `/drop 2` to remove one and `/recall off` to pause extraction and lookup. `/once` bypasses recall. Encrypted profiles also preserve notes and the recall setting.
 
+While recall is off, normal chat still uses the recent exchanges. A statement made while paused cannot become an earlier note when recall resumes, even after a reload. A direct correction such as “Our meeting is Friday” invalidates the old “Our meeting is Monday” note even during a pause. Use `/once` for a question that should leave both kinds of history untouched. Older profiles retain their recent exchanges without retroactively extracting notes from them.
+
+For database and budget questions that name a subject, recall checks for matching subject terms before ranking notes. An explicit name helps distinguish, for example, a travel budget from a design budget. Use `/recall your question` to check ambiguous matches.
+
 Keyword matching works offline. For local Chinese semantic search on Python 3.12 or 3.13, install `pip install ".[recall]"` from the source checkout. Put the BGE small Chinese v1.5 tokenizer and quantized ONNX export in a directory as `tokenizer.json` and `model_quantized.onnx`. Start `freefall chat --recall-model DIR`, then enable recall in the topic. If the local model cannot load, chat reports this and uses keyword matching.
 
 Use `/app Mail` to open an isolated app conversation inside the topic. `/remember style = short subject lines` sets a preference for Mail. `/app` lists apps, `/app-off` returns to the topic and `/app-drop Mail` removes that app's history and preferences. Each app keeps up to six exchanges in memory. Only explicit app preferences survive a profile reload. From the main topic, `/purge text` also removes matching notes and app records.

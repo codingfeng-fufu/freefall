@@ -196,3 +196,58 @@ def test_old_profile_remains_readable_and_upgrades_on_save(tmp_path):
     loaded = profile.load()
     assert loaded.current.recall.enabled and loaded.next_id == 8
     assert loaded.current.turns == (("question", "answer"),) and loaded.current.pins.items == {"a": "b"}
+
+
+@pytest.mark.parametrize("before_resume", [0, 8])
+def test_profile_reload_does_not_resurrect_corrected_notes(tmp_path, before_resume):
+    profile = Profile(Config(provider="fake:demo", data_dir=str(tmp_path)), "paused")
+    topics = profile.load()
+    topic = topics.current
+    topic.recall.enabled = True
+    topic.append("Our meeting is Monday.", "ok")
+    for _ in range(8):
+        topic.append("filler", "ok")
+    assert topic.recall.notes == ["Our meeting is Monday."]
+    topic.recall.enabled = False
+    topic.append("Our meeting is Friday.", "ok")
+    for _ in range(before_resume):
+        topic.append("filler", "ok")
+    profile.save(topics)
+    reopened = profile.load().current
+    reopened.recall.enabled = True
+    assert not reopened.recall.select("When is our meeting?")
+    for _ in range(8):
+        reopened.append("filler", "ok")
+    assert not reopened.recall.notes
+
+
+def test_v2_profile_cannot_relearn_paused_prompts_or_revive_contradicted_notes(tmp_path):
+    profile = Profile(Config(provider="fake:demo", data_dir=str(tmp_path)), "migrated")
+    profile.load()
+    row = {
+        "id": 1,
+        "title": "",
+        "limit": 8,
+        "pins": {},
+        "turns": [["Our meeting is Friday.", "ok"]],
+        "recall": {"enabled": True, "notes": ["Our meeting is Monday.", "Our database is SQLite."]},
+    }
+    profile.store.save({"version": 2, "topics": [row], "active": 1})
+    topic = profile.load().current
+    assert topic.recall.notes == ["Our database is SQLite."]
+    for _ in range(8):
+        topic.append("next", "ok")
+    assert topic.recall.notes == ["Our database is SQLite."]
+
+
+@pytest.mark.parametrize("bad", [[1], [True, False], "true"])
+def test_profile_rejects_inconsistent_recall_flags(tmp_path, bad):
+    profile = Profile(Config(provider="fake:demo", data_dir=str(tmp_path)), "work")
+    topics = profile.load()
+    topics.current.append("one", "response")
+    profile.save(topics)
+    data = profile.store.load()
+    data["topics"][0]["recall_allowed"] = bad
+    profile.store.save(data)
+    with pytest.raises(Damaged):
+        profile.load()

@@ -24,7 +24,7 @@ class Profile:
         if data is None:
             return Topics()
         try:
-            if data["version"] not in (1, 2) or type(data["version"]) is not int:
+            if data["version"] not in (1, 2, 3) or type(data["version"]) is not int:
                 raise ValueError("Unsupported version")
             rows = data["topics"]
             if not isinstance(rows, list) or not 1 <= len(rows) <= Topics.MAX_TOPICS:
@@ -48,7 +48,7 @@ class Profile:
                     topic.append(*pair)
                 if len(topic.turns) != len(turns):
                     raise ValueError("Invalid history")
-                topic.recall.restore(row.get("recall", {}))
+                topic.restore_recall(row.get("recall", {}), row.get("recall_allowed"))
                 apps = row.get("app_preferences", {})
                 if not isinstance(apps, dict):
                     raise ValueError("Invalid app preferences")
@@ -73,12 +73,13 @@ class Profile:
                 "limit": topic.limit,
                 "pins": topic.pins.items,
                 "turns": topic.turns,
+                "recall_allowed": topic.recall_allowed,
                 "recall": {"enabled": topic.recall.enabled, "notes": topic.recall.notes},
                 "app_preferences": {name: app.pins.items for name, app in topic.apps.items() if app.pins.items},
             }
             for number, topic in topics.by_id.items()
         ]
-        self.store.save({"version": 2, "active": topics.active, "next_id": topics.next_id, "topics": rows})
+        self.store.save({"version": 3, "active": topics.active, "next_id": topics.next_id, "topics": rows})
 
 
 class GuidePreferences:

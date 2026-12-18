@@ -68,12 +68,53 @@ def _terms(text: str) -> set[str]:
     )
 
 
+# A high score for the shared attribute ("database", "budget") is not
+# evidence that the user asked about the same system or purchase.
+_ATTRIBUTES = (
+    re.compile(r"数据库|\bdatabase\b", re.I),
+    re.compile(r"预算|\bbudget\b", re.I),
+)
+_FILLER = re.compile(
+    r"我们|这个|这次|哪个|哪种|什么|多少|请问|系统|项目|单台|每月|每年|选用|采用|使用|作为|默认|"
+    r"后端存储|后台存储|业务|[的是用]|"
+    r"\b(?:our|my|the|what|which|does|do|is|we|use|uses|for|a|an|monthly|annual|system|project)\b",
+    re.I,
+)
+
+
+def _subject(text: str, attribute: re.Match[str]) -> set[str]:
+    prefix = text[: attribute.start()]
+    # In English a question may put the subject after the field name.
+    suffix = re.match(r"\s+(?:does|for|of)\s+([^?.,]+)", text[attribute.end() :], re.I)
+    if suffix:
+        prefix = suffix[1]
+    return _terms(_FILLER.sub(" ", prefix))
+
+
+def _requested_subjects(question: str) -> list[tuple[re.Pattern[str], set[str]]]:
+    subjects = []
+    for attribute in _ATTRIBUTES:
+        if (match := attribute.search(question)) and (terms := _subject(question, match)):
+            subjects.append((attribute, terms))
+    return subjects
+
+
+def _matches_subjects(note: str, subjects: list[tuple[re.Pattern[str], set[str]]]) -> bool:
+    for attribute, terms in subjects:
+        match = attribute.search(note)
+        if terms.isdisjoint(_subject(note, match) if match else _terms(note)):
+            return False
+    return True
+
+
 def _normalize(text: str) -> str:
     return re.sub(r"[\s的，。:：=]", "", text.casefold())
 
 
 def field_name(note: str) -> str:
     # A later explicit assignment to the same field supersedes the old value.
+    if QUESTION.search(note):
+        return ""
     match = re.match(r"^(.{2,48}?)(?:改为|改成|设为|定为|是|=|：|\s+is\s+)", note, re.I)
     return _normalize(match[1]) if match else ""
 
@@ -99,7 +140,8 @@ class Recall:
             self.notes = [note for note in self.notes if key not in _normalize(note)]
 
     def forget_field(self, prompt: str) -> None:
-        if self.enabled and (field := field_name(prompt)) and not QUESTION.search(prompt):
+        # A pause prevents learning a replacement. It must not resurrect the obsolete value.
+        if self.notes and (field := field_name(prompt)):
             self.notes = [old for old in self.notes if field_name(old) != field]
 
     def retire(self, prompt: str, pins: dict[str, str]) -> None:
@@ -120,11 +162,12 @@ class Recall:
         if not self.enabled or not self.notes or len(question.strip()) < 2 or _private(question):
             return []
         words = _terms(question)
+        subjects = _requested_subjects(question)
         concepts = [p for p in CONCEPTS if p.search(question)]
         similarities = scores(question, self.notes) if scores else [0.0] * len(self.notes)
         ranked = []
         for index, (note, cosine) in enumerate(zip(self.notes, similarities, strict=True), 1):
-            if _private(note):
+            if _private(note) or not _matches_subjects(note, subjects):
                 continue
             common = words & _terms(note)
             shared = any(p.search(note) for p in concepts)
