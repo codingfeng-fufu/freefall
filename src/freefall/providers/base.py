@@ -114,8 +114,19 @@ def _network(e: BaseException) -> bool:
     # and a stream the server dropped part way. Imported here: the safety
     # gate imports this module, and the parity fixture generators import the
     # gate with the standard library only.
+    import ssl
+
     import httpx
 
+    # A dropped TLS stream or a bad record can reach the planner before
+    # httpx wraps it. Certificate and protocol errors need a configuration fix.
+    if isinstance(e, ssl.SSLError):
+        reason = getattr(e, "reason", None)
+        return (
+            isinstance(e, ssl.SSLEOFError)
+            or reason == "SSLV3_ALERT_BAD_RECORD_MAC"
+            or (not reason and "[SSL: SSLV3_ALERT_BAD_RECORD_MAC]" in str(e))
+        )
     return isinstance(e, (httpx.TimeoutException, httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError))
 
 

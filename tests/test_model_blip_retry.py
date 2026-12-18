@@ -8,6 +8,7 @@ Offline: a fake provider, a recording input backend, no model or real input.
 """
 
 import asyncio
+import ssl
 
 import httpx
 import pytest
@@ -56,6 +57,40 @@ def test_a_blip_before_any_line_is_planned_once_more(exc):
     assert result.status != "error", result.error
     assert turn_of(provider.calls[0]) == turn_of(provider.calls[1]) == "Turn 1 of 1"
     assert waits == [1.0]
+
+
+def test_raw_bad_record_mac_is_retried_once_and_never_replays_a_dispatched_line():
+    error = ssl.SSLError(1, "[SSL: SSLV3_ALERT_BAD_RECORD_MAC] ssl/tls alert bad record mac (_ssl.c:2660)")
+    result, provider, backend, waits = run(error, "click 100 200\n", max_turns=1)
+    assert result.status != "error", result.error
+    assert waits == [1.0] and len(provider.calls) == 2
+    assert _clicks(backend) == 1
+
+    result, provider, _, waits = run(["click 100 200\n", error], "click 100 200\n")
+    assert result.status == "error"
+    assert waits == [] and len(provider.calls) == 1
+
+
+def test_raw_tls_error_does_not_retry_past_stop_or_a_second_failure():
+    error = ssl.SSLEOFError(8, "EOF occurred in violation of protocol")
+    result, provider, _, waits = run(error, error, 'done "never"\n')
+    assert result.status == "error"
+    assert waits == [1.0] and len(provider.calls) == 2
+    result, provider, _, waits = run(error, 'done "never"\n', stop_during_wait=True)
+    assert result.status == "stopped"
+    assert waits == [1.0] and len(provider.calls) == 1
+
+
+def test_tls_retry_targets_record_failures_and_dropped_streams():
+    error = ssl.SSLError(1, "alert")
+    error.reason = "SSLV3_ALERT_BAD_RECORD_MAC"
+    wrapped = ProviderError("stream failed")
+    wrapped.__cause__ = error
+    assert blip_delay(wrapped) == 1.0
+    assert next_step(error).startswith("Check your connection")
+    assert blip_delay(ssl.SSLCertVerificationError(1, "certificate verify failed")) is None
+    assert blip_delay(ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number")) is None
+    assert blip_delay(httpx.UnsupportedProtocol("unsupported URL", request=REQ)) is None
 
 
 def test_retry_after_is_honoured_up_to_five_seconds():
