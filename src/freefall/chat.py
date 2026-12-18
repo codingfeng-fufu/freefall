@@ -39,6 +39,7 @@ def _write(text: str) -> None:
 
 
 HELP = (
+    "/remember name = value  /pins  /unpin name\n"
     "/new [title]  /topics  /switch N  /rename title  /close\n"
     "/context [1-8]  /once question  /history  /undo  /clear  /exit\n"
     "Start a message with // to send a literal slash.\n"
@@ -52,9 +53,16 @@ def _display(turns: tuple[tuple[str, str], ...]) -> None:
         _write(f"You: {prompt}\nAssistant: {answer}\n")
 
 
+def _display_pins(history: Conversation) -> None:
+    if not history.pins.items:
+        _write("No pinned facts.\n")
+    for name, value in history.pins.items.items():
+        _write(f"Pin: {name} = {value}\n")
+
+
 def _command(topics: Topics, command: str, argument: str) -> None:
     history = topics.current
-    if argument and command not in {"/new", "/rename", "/switch", "/context"}:
+    if argument and command not in {"/new", "/rename", "/switch", "/context", "/remember", "/unpin"}:
         raise ValueError("Unexpected argument. Use /help for commands.")
     if command == "/topics":
         for number, topic in topics.by_id.items():
@@ -72,6 +80,17 @@ def _command(topics: Topics, command: str, argument: str) -> None:
         history.title = argument
     elif command == "/close":
         topics.close()
+    elif command == "/remember":
+        name, sep, value = argument.partition("=")
+        if not sep:
+            raise ValueError("Use /remember name = value.")
+        history.pins.put(name, value)
+        _write(f"Pinned {name.strip()} to this topic until exit.\n")
+    elif command == "/unpin":
+        history.pins.remove(argument)
+        _write("Pin removed. Previous exchanges remain in /history.\n")
+    elif command == "/pins":
+        _display_pins(history)
     elif command == "/context":
         if argument:
             if not argument.isdecimal() or len(argument) > 2:
@@ -79,6 +98,7 @@ def _command(topics: Topics, command: str, argument: str) -> None:
             history.use_last(int(argument))
         _write(f"Next request includes {len(history.context)} previous turns (limit {history.limit}).\n")
         if not argument:
+            _display_pins(history)
             _display(history.context)
         return
     elif command == "/history":

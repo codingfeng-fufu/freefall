@@ -284,3 +284,51 @@ def test_bad_history_limits_are_rejected(limit):
         Conversation(max_turns=limit)
     with pytest.raises(ValueError):
         Conversation(max_chars=limit)
+
+
+def test_pins_survive_eviction_but_stay_out_of_other_topics_and_one_off_requests(tmp_path, monkeypatch, capsys):
+    provider = FakeProvider(script=["ok"] * 15)
+    monkeypatch.setattr("freefall.providers.get_provider", lambda *args, **kwargs: provider)
+    monkeypatch.chdir(tmp_path)
+    commands = [
+        "/remember 代号 = 青松",
+        *[str(i) for i in range(9)],
+        "/context",
+        "recall",
+        "/once aside",
+        "/new travel",
+        "abroad",
+        "/switch 1",
+        "/remember 代号=落叶",
+        "again",
+        "/unpin 代号",
+        "removed",
+        "/remember test=pin",
+        "/clear",
+        "fresh",
+    ]
+    monkeypatch.setattr("sys.stdin", StringIO("\n".join(commands) + "\n"))
+    assert cli.main(["chat", "--provider", "fake:demo"]) == 0
+    sent = [call["messages"] for call in provider.calls]
+    assert len(sent[9]) == 17
+    assert "青松" in sent[9][-1].content and sent[9][-1].role == "user"
+    assert all("青松" not in m.content for m in sent[9][:-1])
+    assert sent[10] == [Message("user", "aside")]
+    assert sent[11] == [Message("user", "abroad")]
+    assert "落叶" in sent[12][-1].content
+    assert all("青松" not in m.content for m in sent[12])
+    assert sent[13][-1] == Message("user", "removed")
+    assert sent[14] == [Message("user", "fresh")]
+    assert "Pin: 代号 = 青松" in capsys.readouterr().out
+
+
+def test_pin_limit_allows_replacing_a_fact_and_rejects_invalid_updates():
+    pins = Conversation().pins
+    for i in range(pins.MAX_ITEMS):
+        pins.put(str(i), "old")
+    pins.put("0", "new")
+    for name, value in [("extra", "extra"), ("0", ""), ("0", "a" * 241), ("bad\nkey", "bad")]:
+        with pytest.raises(ValueError):
+            pins.put(name, value)
+    assert pins.items["0"] == "new"
+    assert len(pins.items) == pins.MAX_ITEMS

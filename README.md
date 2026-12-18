@@ -203,6 +203,8 @@ For a text-only conversation, run `freefall chat` with the configured planner or
 
 Use `/new Travel` to start a topic, `/topics` to list them and `/switch 1` to return. Each of up to 12 topics has its own history. `/rename Title` changes the current title and `/close` discards that topic. All topics expire on exit.
 
+Pin a short fact for the current topic with `/remember project = Cedar`. The pin survives the eight-exchange window. Reuse its name to update it, list pins with `/pins`, or remove one with `/unpin project`. Up to 12 pins (240 characters each) accompany normal questions as quoted user data. Removing a pin keeps past replies. `/clear` removes both pins and exchanges. Pins expire on exit.
+
 Use `/context` to preview the exchanges the next question will send. `/context 2` limits follow-ups to the last two pairs in this topic. `/once question` sends just that question and leaves history untouched. Use `/history` to see retained exchanges, `/undo` to remove the last pair, `/clear` to start over, and `/exit` to quit. Start a literal slash with `//`. Failed, empty and incomplete replies stay out of the next request.
 
 Talk instead of typing:
