@@ -1,0 +1,58 @@
+# Chat recall with a hosted DeepSeek model
+
+On 2026-12-18, I sent four Chinese follow-up questions through Freefall's DeepSeek adapter on Windows. I ran each question once in each of three recall modes. All 12 requests returned HTTP 200 and completed streaming.
+
+**Hybrid recall found both requested facts. It also sent unrelated notes on both questions that had no answer in the profile.** The model answered `未知` (unknown) in those cases. Scoring the replies alone would miss that unrelated information reached the hosted model.
+
+[All 12 requests, retrieved notes, replies, token counts and timings](chat-recall-tokenplus.csv) · [Code under test](https://github.com/codingfeng-fufu/freefall/commit/722c9b5b8a00e7cbb316c45a43ab4fcb12f3f686)
+
+## What changed in the answers
+
+| Question | Recent turns only | Keyword | Hybrid | Evidence sent |
+|---|---|---|---|---|
+| Q01 · What was the project alias? | Unknown | 云岬472 | 云岬472 | Both retrieval modes found the codename. |
+| Q08 · How much can we spend on one test device? | Unknown | Unknown | 3,850 yuan | Only hybrid recall found the budget. |
+| Q15 · Which database does the inventory system use? | Unknown | Unknown | Unknown | Both retrieval modes sent the **order** database record. |
+| Q16 · What is the monthly cloud server budget? | Unknown | Unknown | Unknown | Hybrid recall sent the **test device** budget. |
+
+I selected these cases from an earlier 18-question local run to investigate two paraphrases and two near misses. In that run, Qwen2.5 3B answered unknown on Q01 even with the correct note. Here DeepSeek used it. The models received the same retrieved notes in all 12 corresponding cases. These four selected questions and one run per condition are too few to estimate general accuracy or rank models.
+
+## Method
+
+- I seeded an isolated Windows profile with the 12 synthetic statements below, followed by eight more exchanges. I saved it with DPAPI and reloaded it. All 12 statements were outside the recent window and available as earlier notes.
+- Each request used an independent copy of the restored profile. The same eight recent exchanges stayed in context. The **off** condition disabled earlier notes, **keyword** used the built-in lexical and concept matching, and **hybrid** added local BGE small Chinese v1.5 embeddings. Each request contained 17 messages. The final user message included the question and any retrieved note.
+- I called `freefall.chat.reply` using TokenPlus's Chat Completions route for `deepseek/deepseek-v4.1-flash-1214` with temperature 0.2, thinking disabled and an output cap of 96 tokens. The local encoder used a quantized ONNX export on CPU. The answering model was remote. No live requests run in the test suite.
+- Q01 and Q08 required the answer to contain the expected codename or amount. For Q15 and Q16 I checked for `未知`, ignoring terminal punctuation. I scored whether the retrieved note was relevant separately. The CSV preserves the Chinese questions and answers and lists calls in execution order.
+
+## Usage and latency
+
+| Mode | Calls | Input tokens | Output tokens | Correct source on answerable questions | Unrelated note on unanswerable questions |
+|---|---:|---:|---:|---:|---:|
+| Off | 4 | 407 | 10 | 0/2 | 0/2 |
+| Keyword | 4 | 507 | 11 | 1/2 | 1/2 |
+| Hybrid | 4 | 611 | 14 | 2/2 | 2/2 |
+
+The provider reported **1,525 input and 35 output tokens** in total. Median time from entering `reply` to completing the answer was **573.9 ms** across all 12 calls. This includes the profile check, lookup, network and generation. I inspected retrieval before timing each call, so the encoder was warm. Timings exclude profile setup and model loading.
+
+## Synthetic history
+
+The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).
+
+1. 这次项目的代号是云岬472。
+2. 产品评审例会定在周四16:35。
+3. 交付截止日期定在11月17日。
+4. 订单数据库选用 PostgreSQL 16。
+5. 我们选用 Dragonfly 做缓存。
+6. 我们把验收报告存放在共享盘的北斗目录。
+7. 我们用顺丰寄送试制样品。
+8. 单台测试机预算是3850元。
+9. 客户希望最终手册使用 EPUB 格式。
+10. 我喜欢用海盐蓝做仪表盘主色。
+11. 我们使用 GB18030 导出旧版系统账单。
+12. 林舟负责移动端发布。
+
+The next seven user messages were `校对一`, `校对二`, `校对三`, `校对四`, `校对五`, `校对六`, `校对七`. The eighth asked for a short answer grounded in the supplied information, with unknown as the fallback.
+
+> 回答规则：只依据明确提供的资料，不要猜测。资料不足只回答「未知」。请简短作答，保留数字和名称。
+
+For the exact follow-ups and the notes that left the machine, see the [per-request CSV](chat-recall-tokenplus.csv). The `retrieved_note` column is empty when no earlier note was sent.
