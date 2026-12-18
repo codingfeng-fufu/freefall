@@ -1483,6 +1483,8 @@ class Brain:
             self._last_dispatch_t = timing.dispatched_t
             self._last_dispatch_client_t = res.posted_client_t
             if res.error is None:
+                if not self.cfg.dry_run:
+                    self._action_acknowledged = True
                 self._last_mutating_cmd, self._changes_at_mutation = cmd, changes0
                 self._seq_at_mutation = seq0
                 self._last_posted_client_t = res.posted_client_t
@@ -2352,6 +2354,7 @@ class Brain:
             )
         utterance = self.transcript[-1] if self.transcript else task
         await self.ground_target(utterance, self.ring.newest() or first)
+        self._action_acknowledged = False
         result = RunResult("max_turns")
         turn = 0
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
@@ -2465,6 +2468,8 @@ class Brain:
                 result.status, result.error = "error", error_text(exc)
                 if self._model_failed and (step := next_step(exc)):
                     tried = " after one retry" if blip_retried else ""
+                    if self._action_acknowledged and wait is not None:
+                        step = "An action already ran. Check the app before repeating any steps."
                     result.error = f"{step} (the model call failed{tried}: {error_text(exc, limit=200)})"
                 if unreadable and reread:
                     result.error = (

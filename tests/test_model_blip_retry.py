@@ -137,6 +137,53 @@ def test_a_refused_key_says_where_to_fix_it():
     assert "after one retry" not in result.error
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_disconnect_after_a_click_receipt_gives_safe_recovery_advice(dry_run):
+    from freefall.server.session import failure_message, failure_note
+    from test_brain import make
+
+    brain, _, backend, _ = make(
+        "", decider=FakeDecider({"risk": 0}), dry_run=dry_run, max_turns=2, early_done_threshold=None
+    )
+    posted = asyncio.Event()
+    execute = brain.executor.execute
+
+    async def signal_receipt(*args, **kwargs):
+        receipt = await execute(*args, **kwargs)
+        posted.set()
+        return receipt
+
+    class DropAfterReceipt(Planner):
+        async def stream(self, messages, **kwargs):
+            self.calls.append(messages)
+            yield "click 100 200\n"
+            await asyncio.wait_for(posted.wait(), timeout=2)
+            raise httpx.ReadError("connection lost", request=REQ)
+
+    brain.executor.execute = signal_receipt
+    brain.provider = DropAfterReceipt()
+    result = asyncio.run(brain.run("open the report"))
+    assert result.status == "error" and len(brain.provider.calls) == 1
+    message = failure_message(result)
+    assert "connection lost" in message
+    assert failure_note(result, message) == message
+    if dry_run:
+        assert "Check your connection" in message
+        assert "already" not in message
+    else:
+        assert _clicks(backend) == 1
+        assert "already" in message and "check" in message.lower()
+        assert "try again" not in message.lower()
+
+
+def test_exhausted_retry_on_a_later_turn_remembers_earlier_click():
+    drop = httpx.ReadError("stream closed", request=REQ)
+    result, provider, backend, waits = run("click 100 200\n", drop, drop)
+    assert result.status == "error" and len(provider.calls) == 3
+    assert _clicks(backend) == 1 and waits == [1.0]
+    assert "already" in result.error and "after one retry" in result.error
+
+
 def test_never_again_once_a_line_of_the_turn_went_out():
     result, provider, backend, waits = run(
         ["click 100 200\n", ProviderError("HTTP 503 from x", status=503)], 'click 100 200\ndone "twice"\n'
