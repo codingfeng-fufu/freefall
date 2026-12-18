@@ -49,7 +49,7 @@ class Profile:
                 if len(topic.turns) != len(turns):
                     raise ValueError("Invalid history")
                 topics[number] = topic
-            return Topics.restore(topics, data["active"])
+            return Topics.restore(topics, data["active"], next_id=data.get("next_id"))
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             self.store.invalidate()
             raise Damaged("Invalid chat profile. Original retained.") from exc
@@ -65,4 +65,4 @@ class Profile:
             }
             for number, topic in topics.by_id.items()
         ]
-        self.store.save({"version": 1, "active": topics.active, "topics": rows})
+        self.store.save({"version": 1, "active": topics.active, "next_id": topics.next_id, "topics": rows})

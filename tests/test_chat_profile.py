@@ -100,3 +100,14 @@ def test_replace_failure_preserves_previous_profile_and_removes_temp(tmp_path, m
     assert profile.store.path.read_bytes() == original
     assert not list(profile.store.path.parent.glob("*.tmp"))
     assert profile.load().current.turns == (("before", "complete"),)
+
+
+def test_reload_does_not_reuse_a_closed_topic_number(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("FREEFALL_DATA_DIR", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.stdin", StringIO("/new Red\n/close\n/reload\n/new Blue\n/switch 1\n/switch 2\n/topics\n"))
+    assert cli.main(["chat", "--provider", "fake:offline", "--memory", "topics"]) == 0
+    output = capsys.readouterr()
+    assert "Topic 3: Blue" in output.out
+    assert "Unknown topic" in output.err
+    assert "* 1  Untitled" in output.out

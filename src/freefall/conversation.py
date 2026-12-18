@@ -166,12 +166,18 @@ class Topics:
         else:
             self.new()
 
+    @property
+    def next_id(self) -> int:
+        return self._next
+
     @classmethod
-    def restore(cls, items: dict[int, Conversation], active: int) -> Topics:
+    def restore(cls, items: dict[int, Conversation], active: int, *, next_id: int | None = None) -> Topics:
         if not 1 <= len(items) <= cls.MAX_TOPICS or any(type(k) is not int or k < 1 for k in items):
             raise ValueError("Invalid saved topics")
         topics = cls()
         topics.by_id = dict(items)
-        topics._next = max(items) + 1
+        if next_id is not None and (type(next_id) is not int or next_id <= max(items)):
+            raise ValueError("Invalid next topic number")
+        topics._next = next_id if next_id is not None else max(items) + 1
         topics.switch(active)
         return topics
