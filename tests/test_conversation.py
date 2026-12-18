@@ -1,8 +1,10 @@
 """Offline multi-turn chat through the CLI and the provider interface."""
 
 import asyncio
+import json
 from io import StringIO
 
+import httpx
 import pytest
 
 from freefall import cli
@@ -87,6 +89,51 @@ def test_failed_empty_and_interrupted_turns_are_not_sent_back(monkeypatch, tmp_p
     assert provider.calls[-1] == [Message("user", "last")]
 
 
+@pytest.mark.parametrize(
+    ("reason", "done", "keep"),
+    [
+        (None, False, False),  # Clean EOF after a fragment.
+        ("content_filter", True, False),
+        ("length", True, False),
+        ("stop", False, True),
+        (None, True, True),  # Some compatible servers send only [DONE].
+    ],
+)
+def test_chat_retains_only_complete_streams(monkeypatch, tmp_path, capsys, reason, done, keep):
+    from freefall.providers import _http
+
+    requests = []
+
+    def respond(request):
+        messages = json.loads(request.content)["messages"]
+        requests.append([m["content"] for m in messages])
+        middle = len(requests) == 2
+        answer = ["first", "fragment", "last"][len(requests) - 1]
+        choice = {"delta": {"content": answer}, "finish_reason": reason if middle else "stop"}
+        body = "data: " + json.dumps({"choices": [choice]}) + "\n\n"
+        if done or not middle:
+            body += "data: [DONE]\n\n"
+        return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(_http, "client", lambda base_url="": client)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.stdin", StringIO("one\ntwo\n/history\nthree\n/exit\n"))
+    try:
+        status = cli.main(["chat", "--provider", "ollama:demo"])
+    finally:
+        asyncio.run(client.aclose())
+    output = capsys.readouterr()
+    assert requests[1] == ["one", "first", "two"]
+    expected = ["one", "first"] + (["two", "fragment"] if keep else [])
+    assert requests[2] == [*expected, "three"]
+    assert "You: one\nAssistant: first" in output.out
+    assert ("You: two" in output.out) == keep
+    assert ("Assistant: fragment" in output.out) == keep
+    assert output.out.count("fragment") == (2 if keep else 1)
+    assert status == (0 if keep else 1)
+
+
 def test_repeated_stream_chunks_are_kept_once():
     from freefall.chat import reply
 
@@ -127,6 +174,108 @@ def test_session_ends_at_eof_and_another_starts_empty(monkeypatch, tmp_path):
         monkeypatch.setattr("sys.stdin", StringIO(question + "\n"))
         assert cli.main(["chat", "--provider", "fake:demo"]) == 0
     assert model.calls[1]["messages"] == [Message("user", "new")]
+
+
+def test_switching_topics_restores_pairs_and_context_limit(monkeypatch, tmp_path, capsys):
+    provider = FakeProvider(script=["一", "二", "三", "四", "五", "六"])
+    monkeypatch.setattr("freefall.providers.get_provider", lambda *a, **kw: provider)
+    monkeypatch.chdir(tmp_path)
+    commands = (
+        "one\ntwo\n/context 1\n/context\n/once aside\n/new 旅行\nother\n"
+        "/topics\n/switch 1\nnext\n/switch 2\nmore\n/exit\n"
+    )
+    monkeypatch.setattr("sys.stdin", StringIO(commands))
+    assert cli.main(["chat", "--provider", "fake:demo"]) == 0
+    sent = [[m.content for m in call["messages"]] for call in provider.calls]
+    assert sent == [
+        ["one"],
+        ["one", "一", "two"],
+        ["aside"],
+        ["other"],
+        ["two", "二", "next"],
+        ["other", "四", "more"],
+    ]
+    assert "旅行" in capsys.readouterr().out
+
+
+def test_clear_affects_only_the_active_topic_and_invalid_commands_stay_local(monkeypatch, tmp_path):
+    provider = FakeProvider(script=["old", "other", "fresh", "again"])
+    monkeypatch.setattr("freefall.providers.get_provider", lambda *a, **kw: provider)
+    monkeypatch.chdir(tmp_path)
+    commands = (
+        "A\n/new B\nB\n/context 99\n/switch 999\n/once\n/clear\nC\n/switch 1\n/rename draft\n/unknown\n//literal\n"
+    )
+    monkeypatch.setattr("sys.stdin", StringIO(commands))
+    assert cli.main(["chat", "--provider", "fake:demo"]) == 0
+    assert [len(c["messages"]) for c in provider.calls] == [1, 1, 1, 3]
+    assert [m.content for m in provider.calls[-1]["messages"]] == ["A", "old", "/literal"]
+
+
+def test_topic_limit_preserves_old_threads_and_numbers():
+    from freefall.conversation import Topics
+
+    topics = Topics()
+    topics.current.append("first", "answer")
+    for i in range(1, topics.MAX_TOPICS):
+        topics.new(str(i))
+    with pytest.raises(ValueError):
+        topics.new("extra")
+    previous = topics.active
+    topics.close()
+    topics.new("next")
+    assert topics.active > previous
+    topics.switch(1)
+    assert topics.current.turns == (("first", "answer"),)
+
+
+def test_recency_limit_is_a_view_over_the_retained_pairs():
+    history = Conversation()
+    for i in range(12):
+        history.append(str(i), str(i))
+    history.use_last(2)
+    assert history.context == (("10", "10"), ("11", "11"))
+    assert len(history.turns) == 8
+    history.use_last(8)
+    assert history.context == history.turns
+    with pytest.raises(ValueError):
+        history.use_last(0)
+
+
+def test_restoring_sparse_topic_ids_keeps_the_active_context_and_allocates_a_new_id():
+    from freefall.conversation import Topics
+
+    topic = Conversation()
+    topic.append("one", "first")
+    topic.append("two", "second")
+    topic.use_last(1)
+    topics = Topics.restore({2: topic, 8: Conversation()}, active=2)
+    assert topics.current.context == (("two", "second"),)
+    topics.new()
+    assert topics.active == 9
+    with pytest.raises(ValueError):
+        Topics.restore({2: topic}, active=1)
+
+
+def test_close_keeps_the_remaining_topic_and_resets_the_last():
+    from freefall.conversation import Topics
+
+    topics = Topics()
+    topics.current.append("work", "saved")
+    topics.new("travel")
+    topics.close()
+    assert topics.active == 1 and topics.current.turns == (("work", "saved"),)
+    topics.close()
+    assert topics.active == 3 and not topics.current.turns
+
+
+def test_new_topic_rejects_bad_titles_without_losing_the_active_one():
+    from freefall.conversation import Topics
+
+    topics = Topics()
+    for value in ["x" * 61, "line\nbreak"]:
+        with pytest.raises(ValueError):
+            topics.new(value)
+        assert topics.active == 1 and len(topics.by_id) == 1
 
 
 @pytest.mark.parametrize("limit", [0, -1])

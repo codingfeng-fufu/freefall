@@ -15,14 +15,40 @@ class Conversation:
             raise ValueError("Conversation limits must be positive")
         self._turns: deque[tuple[str, str]] = deque(maxlen=max_turns)
         self._max_chars = max_chars
+        self._max_turns = max_turns
+        self._limit = max_turns
+        self._title = ""
+
+    @property
+    def title(self) -> str:
+        return self._title
+
+    @title.setter
+    def title(self, value: str) -> None:
+        if not value.isprintable() or len(value) > 60:
+            raise ValueError("Choose a title of at most 60 printable characters.")
+        self._title = value
 
     @property
     def turns(self) -> tuple[tuple[str, str], ...]:
         return tuple(self._turns)
 
+    @property
+    def limit(self) -> int:
+        return self._limit
+
+    def use_last(self, count: int) -> None:
+        if type(count) is not int or not 1 <= count <= self._max_turns:
+            raise ValueError(f"Choose a history size from 1 to {self._max_turns}.")
+        self._limit = count
+
+    @property
+    def context(self) -> tuple[tuple[str, str], ...]:
+        return self.turns[-self._limit :]
+
     def messages(self, question: str) -> list[Message]:
         messages = []
-        for prompt, answer in self._turns:
+        for prompt, answer in self.context:
             messages.append(Message("user", prompt))
             messages.append(Message("assistant", answer))
         messages.append(Message("user", question))
@@ -45,3 +71,50 @@ class Conversation:
             return False
         self._turns.pop()
         return True
+
+
+class Topics:
+    """Independent conversations for one provider, in creation order."""
+
+    MAX_TOPICS = 12
+
+    def __init__(self):
+        self.by_id: dict[int, Conversation] = {}
+        self.active = 0
+        self._next = 1
+        self.new()
+
+    @property
+    def current(self) -> Conversation:
+        return self.by_id[self.active]
+
+    def new(self, title: str = "") -> None:
+        if len(self.by_id) >= self.MAX_TOPICS:
+            raise ValueError("Close a topic before creating another.")
+        topic = Conversation()
+        topic.title = title
+        self.active = self._next
+        self._next += 1
+        self.by_id[self.active] = topic
+
+    def switch(self, number: int) -> None:
+        if type(number) is not int or number not in self.by_id:
+            raise ValueError("Unknown topic. Use /topics to list them.")
+        self.active = number
+
+    def close(self) -> None:
+        del self.by_id[self.active]
+        if self.by_id:
+            self.active = next(reversed(self.by_id))
+        else:
+            self.new()
+
+    @classmethod
+    def restore(cls, items: dict[int, Conversation], active: int) -> Topics:
+        if not 1 <= len(items) <= cls.MAX_TOPICS or any(type(k) is not int or k < 1 for k in items):
+            raise ValueError("Invalid saved topics")
+        topics = cls()
+        topics.by_id = dict(items)
+        topics._next = max(items) + 1
+        topics.switch(active)
+        return topics

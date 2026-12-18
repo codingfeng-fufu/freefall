@@ -201,7 +201,9 @@ freefall run --live --text "search for Jev in the browser" \
 
 For a text-only conversation, run `freefall chat` with the configured planner or choose one with `freefall chat --provider ollama:your-model`. Enter a question, then follow up on the answer. The command sends your current question and up to eight previous exchanges (24,000 characters of history) to that provider. It prints replies as text, with no screen capture or desktop actions.
 
-Use `/history` to see retained exchanges, `/undo` to remove the last pair, `/clear` to start over, and `/exit` to quit. History lives in this process. Failed, empty and incomplete replies stay out of the next request.
+Use `/new Travel` to start a topic, `/topics` to list them and `/switch 1` to return. Each of up to 12 topics has its own history. `/rename Title` changes the current title and `/close` discards that topic. All topics expire on exit.
+
+Use `/context` to preview the exchanges the next question will send. `/context 2` limits follow-ups to the last two pairs in this topic. `/once question` sends just that question and leaves history untouched. Use `/history` to see retained exchanges, `/undo` to remove the last pair, `/clear` to start over, and `/exit` to quit. Start a literal slash with `//`. Failed, empty and incomplete replies stay out of the next request.
 
 Talk instead of typing:
 
