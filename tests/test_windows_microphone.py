@@ -1,6 +1,8 @@
 """Windows doctor probes the input format used by --voice without opening the mic."""
 
 import sys
+import threading
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -34,15 +36,22 @@ def test_windows_doctor_checks_the_voice_format_without_recording(monkeypatch, e
 
 @pytest.mark.parametrize(
     ("error", "summary"),
-    [(None, "All good"), (RuntimeError("no default input"), "Text dry run is ready")],
+    [
+        (None, "All good"),
+        (RuntimeError("no default input"), "Text dry run is ready"),
+        (TimeoutError(), "Text dry run is ready"),
+    ],
 )
-def test_doctor_summary_accounts_for_optional_mic(monkeypatch, capsys, error, summary):
+def test_doctor_summary_accounts_for_optional_mic(monkeypatch, capsys, tmp_path, error, summary):
     check = Mock(side_effect=error)
     stream = Mock(side_effect=AssertionError("doctor opened a recording stream"))
     monkeypatch.setitem(sys.modules, "sounddevice", SimpleNamespace(check_input_settings=check, RawInputStream=stream))
     monkeypatch.setattr(cli, "_perm_checks", cli._perm_checks_windows)
+    monkeypatch.setattr(cli.app_status, "check", lambda: ([], [], False))
     monkeypatch.setattr(
-        cli, "_config_from_args", lambda _: Config(provider="ollama:demo", decider="local", key_envs={})
+        cli,
+        "_config_from_args",
+        lambda _: Config(provider="ollama:demo", decider="local", key_envs={}, data_dir=str(tmp_path)),
     )
     monkeypatch.setattr(
         cli, "_local_servers", AsyncMock(return_value=[("ollama", "reachable at localhost (1 models)")])
@@ -61,22 +70,9 @@ def test_doctor_summary_accounts_for_optional_mic(monkeypatch, capsys, error, su
     assert report.strip().splitlines()[-1].startswith(summary)
     assert "freefall run --text" in report
     if error:
-        assert "unavailable" in report and "All good" not in report
+        assert "All good" not in report
+        assert ("unverified" if isinstance(error, TimeoutError) else "unavailable") in report
     stream.assert_not_called()
-
-
-def test_portaudio_initialization_failure_at_import_keeps_doctor_running(tmp_path, monkeypatch):
-    # sounddevice initializes PortAudio at import time and defines its own exception.
-    (tmp_path / "sounddevice.py").write_text(
-        "class PortAudioError(Exception): pass\nraise PortAudioError('private device details')\n",
-        encoding="utf-8",
-    )
-    monkeypatch.syspath_prepend(str(tmp_path))
-    monkeypatch.delitem(sys.modules, "sounddevice", raising=False)
-
-    _, status, hint = microphone()
-    assert status == "unavailable"
-    assert "PortAudio" in hint and "private device details" not in hint
 
 
 def test_missing_voice_extra_has_install_instructions(monkeypatch):
@@ -84,3 +80,55 @@ def test_missing_voice_extra_has_install_instructions(monkeypatch):
     _, status, hint = microphone()
     assert status == "not checked"
     assert "freefall[voice]" in hint
+
+
+class _BrokenImport:
+    """A sounddevice whose import fails the way a missing or broken PortAudio does."""
+
+    def __init__(self, error):
+        self.error = error
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "sounddevice":
+            raise self.error
+        return None
+
+
+@pytest.mark.parametrize("error", [OSError("PortAudio library not found"), AttributeError("broken build")])
+def test_portaudio_load_failure_is_reported_not_raised(monkeypatch, error):
+    monkeypatch.delitem(sys.modules, "sounddevice", raising=False)
+    monkeypatch.setattr(sys, "meta_path", [_BrokenImport(error), *sys.meta_path])
+    _, status, hint = microphone()
+    assert status == "unavailable"
+    assert "PortAudio" in hint and "--voice" in hint
+
+
+def test_a_hanging_format_query_times_out_and_doctor_carries_on(monkeypatch):
+    release = threading.Event()
+    entered = threading.Event()
+
+    def hang(**_):
+        entered.set()
+        release.wait(10)  # a stuck driver; released at the end so no thread outlives the test
+
+    monkeypatch.setitem(sys.modules, "sounddevice", SimpleNamespace(check_input_settings=hang))
+    monkeypatch.setattr(cli, "_MIC_QUERY_TIMEOUT_S", 0.05)
+    try:
+        t0 = time.monotonic()
+        rows = _perm_checks_windows()
+        elapsed = time.monotonic() - t0
+    finally:
+        release.set()
+
+    assert entered.is_set()
+    assert elapsed < 2
+    assert [name for name, _, _ in rows] == ["Screen capture", "Input injection", "Microphone"]
+    _, status, hint = rows[-1]
+    assert status == "unverified"
+    assert "--voice" in hint and "16 kHz mono PCM16" in hint and "0.05 s" in hint
+
+
+def test_a_query_that_answers_in_time_is_not_cut_short(monkeypatch):
+    monkeypatch.setitem(sys.modules, "sounddevice", SimpleNamespace(check_input_settings=lambda **_: time.sleep(0.05)))
+    monkeypatch.setattr(cli, "_MIC_QUERY_TIMEOUT_S", 5.0)
+    assert microphone()[1] == "ok"
