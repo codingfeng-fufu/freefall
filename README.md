@@ -215,6 +215,14 @@ Pin a short fact for the current topic with `/remember project = Cedar`. The pin
 
 On Windows, `freefall chat --memory work` saves all topics in a local profile under `data_dir/chat`, encrypted for the Windows account. Use the same name, provider, model and endpoint to resume it. `/once question` bypasses the profile for that request. If another window changes the profile, use `/reload` to read it before continuing. A write conflict discards the local change. Repeat the question if its reply could not be saved.
 
+With `/recall on`, the current topic keeps up to 96 short statements from your earlier prompts as they leave the eight-turn window. A follow-up includes up to three matching notes as quoted user data. Use `/recall your question` to preview the matches, `/notes` to inspect them, `/drop 2` to remove one and `/recall off` to pause extraction and lookup. `/once` bypasses recall. Encrypted profiles also preserve notes and the recall setting.
+
+Keyword matching works offline. For local Chinese semantic search on Python 3.12 or 3.13, install `pip install ".[recall]"` from the source checkout. Put the BGE small Chinese v1.5 tokenizer and quantized ONNX export in a directory as `tokenizer.json` and `model_quantized.onnx`. Start `freefall chat --recall-model DIR`, then enable recall in the topic. If the local model cannot load, chat reports this and uses keyword matching.
+
+Use `/app Mail` to open an isolated app conversation inside the topic. `/remember style = short subject lines` sets a preference for Mail. `/app` lists apps, `/app-off` returns to the topic and `/app-drop Mail` removes that app's history and preferences. Each app keeps up to six exchanges in memory. Only explicit app preferences survive a profile reload. From the main topic, `/purge text` also removes matching notes and app records.
+
+With Windows profile `work`, topic 1 and the same configured provider, `freefall serve --guide-memory work 1 Mail` makes Mail preferences available to user-started private Guide requests targeting Mail. This option requires a loopback server and enabled app notes. Guide reads the matching preferences again before each request. Other chat messages and earlier notes stay in chat.
+
 `/purge text` immediately removes matching pins, titles and whole question/answer pairs in the active topic. Matching uses case-insensitive substrings. `/clear` resets that topic's pins and exchanges.
 
 Use `/context` to preview the exchanges the next question will send. `/context 2` limits follow-ups to the last two pairs in this topic. `/once question` sends just that question and leaves history untouched. Use `/history` to see retained exchanges, `/undo` to remove the last pair, `/clear` to start over, and `/exit` to quit. Start a literal slash with `//`. Failed, empty and incomplete replies stay out of the next request.

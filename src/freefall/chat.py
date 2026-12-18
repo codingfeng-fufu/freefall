@@ -8,19 +8,32 @@ from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
+from .app_notes import app_key
 from .brain.stream_guard import StreamGuard
 from .chat_profile import Profile
 from .config import Config, ConfigError, split_spec
 from .conversation import Conversation, Topics
 from .providers import Provider, ProviderError
 from .providers._http import aclose_all
+from .recall import Scorer, local_scorer
 from .redact import error_text
 
 
-async def reply(provider: Provider, history: Conversation, question: str, write: Callable[[str], None]) -> None:
+async def reply(
+    provider: Provider,
+    history: Conversation,
+    question: str,
+    write: Callable[[str], None],
+    *,
+    scores: Scorer | None = None,
+    check: Callable[[], None] | None = None,
+) -> None:
     """Commit a pair only after the provider finishes a complete, nonempty answer."""
     guard = StreamGuard()
-    async for chunk in provider.stream(history.messages(question), max_tokens=2048):
+    excerpts = tuple(note for _, note in history.recall.select(question, scores))
+    if check:
+        check()
+    async for chunk in provider.stream(history.messages(question, excerpts=excerpts), max_tokens=2048):
         text = guard.feed(chunk)
         if guard.diverged:
             raise ProviderError("The reply changed during streaming.")
@@ -43,6 +56,8 @@ def _write(text: str) -> None:
 
 
 HELP = (
+    "/recall on|off|question  /notes  /drop N\n"
+    "/app [name]  /app-off  /app-drop name\n"
     "/purge text  /reload (saved profiles only)\n"
     "/remember name = value  /pins  /unpin name\n"
     "/new [title]  /topics  /switch N  /rename title  /close\n"
@@ -65,18 +80,80 @@ def _display_pins(history: Conversation) -> None:
         _write(f"Pin: {name} = {value}\n")
 
 
-MUTATIONS = {"/new", "/switch", "/rename", "/close", "/remember", "/unpin", "/purge", "/clear", "/undo"}
+MUTATIONS = {
+    "/app-drop",
+    "/drop",
+    "/new",
+    "/switch",
+    "/rename",
+    "/close",
+    "/remember",
+    "/unpin",
+    "/purge",
+    "/clear",
+    "/undo",
+}
 
 
-def _command(topics: Topics, command: str, argument: str, *, write: Callable[[str], None] = _write) -> None:
-    history = topics.current
-    if argument and command not in {"/new", "/rename", "/switch", "/context", "/remember", "/unpin", "/purge"}:
+def _command(
+    topics: Topics, command: str, argument: str, *, write: Callable[[str], None] = _write, scores: Scorer | None = None
+) -> None:
+    topic = topics.current
+    history = topic.selected
+    if argument and command not in {
+        "/new",
+        "/rename",
+        "/switch",
+        "/context",
+        "/remember",
+        "/unpin",
+        "/purge",
+        "/recall",
+        "/drop",
+        "/app",
+        "/app-drop",
+    }:
         raise ValueError("Unexpected argument. Use /help for commands.")
-    if command == "/topics":
+    if command == "/app":
+        if argument:
+            topic.select_app(argument)
+        write(f"App: {topic.active_app or 'off'}. App turns last until exit or reload.\n")
+        for name in topic.apps:
+            write(f"  {name}\n")
+    elif command == "/app-off":
+        topic.active_app = ""
+        write("Back to the topic conversation.\n")
+    elif command == "/app-drop":
+        key = app_key(argument)
+        if key not in topic.apps:
+            raise ValueError("Unknown app. Use /app to list names.")
+        del topic.apps[key]
+        if key == topic.active_app:
+            topic.active_app = ""
+        write("App exchanges and preferences removed.\n")
+    elif command in {"/recall", "/notes", "/drop"}:
+        if topic.active_app:
+            raise ValueError("Use /app-off first. App conversations keep only explicit preferences across sessions.")
+        recall = history.recall
+        if command == "/drop":
+            if not argument.isdecimal() or len(argument) > 3 or not 1 <= int(argument) <= len(recall.notes):
+                raise ValueError("Choose a number from /notes.")
+            recall.notes.pop(int(argument) - 1)
+            write("Earlier note removed.\n")
+        elif command == "/recall" and argument in {"on", "off"}:
+            recall.enabled = argument == "on"
+            write(f"Recall {argument}.\n")
+        else:
+            matches = recall.select(argument, scores) if argument else enumerate(recall.notes, 1)
+            write(f"Recall {'on' if recall.enabled else 'off'}. {len(recall.notes)} earlier notes.\n")
+            for number, note in matches:
+                write(f"{number}  {note}\n")
+    elif command == "/topics":
         for number, topic in topics.by_id.items():
             mark = "*" if number == topics.active else " "
+            selected = topic.selected
             write(
-                f"{mark} {number}  {topic.title or 'Untitled'}  ({len(topic.context)} of {len(topic.turns)} turns in context)\n"
+                f"{mark} {number}  {topic.title or 'Untitled'}  ({len(selected.context)} of {len(selected.turns)} turns in context)\n"
             )
     elif command == "/new":
         topics.new(argument)
@@ -85,7 +162,7 @@ def _command(topics: Topics, command: str, argument: str, *, write: Callable[[st
             raise ValueError("Use /switch with a number from /topics.")
         topics.switch(int(argument))
     elif command == "/rename" and argument:
-        history.title = argument
+        topic.title = argument
     elif command == "/close":
         topics.close()
     elif command == "/remember":
@@ -93,10 +170,11 @@ def _command(topics: Topics, command: str, argument: str, *, write: Callable[[st
         if not sep:
             raise ValueError("Use /remember name = value.")
         history.pins.put(name, value)
-        write(f"Pinned {name.strip()} to this topic.\n")
+        history.recall.supersede(name)
+        write(f"Pinned {name.strip()} to {topic.active_app or 'this topic'}.\n")
     elif command == "/purge":
         removed = history.purge(argument)
-        write(f"Removed {removed} matching records from this topic.\n")
+        write(f"Removed {removed} matching records.\n")
     elif command == "/unpin":
         history.pins.remove(argument)
         write("Pin removed. Previous exchanges remain in /history.\n")
@@ -110,13 +188,15 @@ def _command(topics: Topics, command: str, argument: str, *, write: Callable[[st
         write(f"Next request includes {len(history.context)} previous turns (limit {history.limit}).\n")
         if not argument:
             _display_pins(history)
+            if history.recall.enabled:
+                write("Use /recall question to preview up to three matching notes.\n")
             _display(history.context)
         return
     elif command == "/history":
         _display(history.turns)
     elif command == "/clear":
         history.clear()
-        write("Conversation cleared.\n")
+        write("App conversation cleared.\n" if topic.active_app else "Conversation cleared.\n")
     elif command == "/undo":
         write("Last exchange removed.\n" if history.undo() else "No exchanges to remove.\n")
     elif command == "/help":
@@ -127,9 +207,12 @@ def _command(topics: Topics, command: str, argument: str, *, write: Callable[[st
         write(f"Topic {topics.active}: {topics.current.title or 'Untitled'}\n")
 
 
-async def chat(cfg: Config, *, memory: str | None = None, api_profile: str | None = None) -> int:
+async def chat(
+    cfg: Config, *, memory: str | None = None, api_profile: str | None = None, recall_model: str | None = None
+) -> int:
     from .providers import VENDORS, get_provider
 
+    scores = local_scorer(Path(recall_model), lambda msg: print(msg, file=sys.stderr)) if recall_model else None
     imported = None
     if api_profile is not None:
         from .external_api import VENDOR, ApiSpec
@@ -168,7 +251,8 @@ async def chat(cfg: Config, *, memory: str | None = None, api_profile: str | Non
         while True:
             if interactive:
                 title = topics.current.title or "Untitled"
-                _write(f"[{topics.active} {title} | {len(topics.current.context)} prior turns] > ")
+                app = f" / {topics.current.active_app}" if topics.current.active_app else ""
+                _write(f"[{topics.active} {title}{app} | {len(topics.current.selected.context)} prior turns] > ")
             line = sys.stdin.readline()
             if not line:
                 break
@@ -177,7 +261,7 @@ async def chat(cfg: Config, *, memory: str | None = None, api_profile: str | Non
                 continue
             if question.lower() == "/exit":
                 break
-            history = topics.current
+            history = topics.current.selected
             if question.startswith("//"):
                 question = question[1:]
             elif question.startswith("/"):
@@ -192,7 +276,11 @@ async def chat(cfg: Config, *, memory: str | None = None, api_profile: str | Non
                         if command == "/reload" and profile and not argument:
                             topics = profile.load()
                             _write("Profile reloaded.\n")
-                        elif profile and (command in MUTATIONS or (command == "/context" and argument)):
+                        elif profile and (
+                            command in MUTATIONS
+                            or (command == "/context" and argument)
+                            or (command == "/recall" and argument in {"on", "off"})
+                        ):
                             updated = deepcopy(topics)
                             feedback = []
                             _command(updated, command, argument, write=feedback.append)
@@ -201,21 +289,23 @@ async def chat(cfg: Config, *, memory: str | None = None, api_profile: str | Non
                             for message in feedback:
                                 _write(message)
                         else:
-                            _command(topics, command, argument)
+                            _command(topics, command, argument, scores=scores)
                     except (ValueError, OSError) as exc:
                         if isinstance(exc, OSError):
                             exit_code = 1
                         print(f"chat: {error_text(exc)}", file=sys.stderr)
                     continue
             try:
-                if profile and history is topics.current:
+                if profile and history is topics.current.selected:
                     profile.store.check()
                     updated = deepcopy(topics)
-                    await reply(provider, updated.current, question, _write)
+                    await reply(
+                        provider, updated.current.selected, question, _write, scores=scores, check=profile.store.check
+                    )
                     profile.save(updated)
                     topics = updated
                 else:
-                    await reply(provider, history, question, _write)
+                    await reply(provider, history, question, _write, scores=scores)
             except Exception as exc:
                 exit_code = 1
                 print(f"chat: {error_text(exc)}", file=sys.stderr)

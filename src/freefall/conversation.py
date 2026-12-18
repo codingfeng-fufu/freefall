@@ -7,6 +7,8 @@ from collections import deque
 
 from freefall.providers import Message
 
+from .recall import Recall, field_name
+
 
 class Pins:
     """Short, explicitly supplied facts. Send them only in the user message."""
@@ -51,6 +53,9 @@ class Conversation:
         if max_turns < 1 or max_chars < 1:
             raise ValueError("Conversation limits must be positive")
         self.pins = Pins()
+        self.recall = Recall()
+        self.apps: dict[str, Conversation] = {}
+        self.active_app = ""
         self._turns: deque[tuple[str, str]] = deque(maxlen=max_turns)
         self._max_chars = max_chars
         self._max_turns = max_turns
@@ -84,6 +89,22 @@ class Conversation:
     def context(self) -> tuple[tuple[str, str], ...]:
         return self.turns[-self._limit :]
 
+    @property
+    def selected(self) -> Conversation:
+        return self.apps[self.active_app] if self.active_app else self
+
+    def select_app(self, name: str) -> None:
+        from .app_notes import MAX_APPS, MAX_APP_NAME, app_key
+
+        key = app_key(name)
+        if not key or len(key) > MAX_APP_NAME or not key.isprintable():
+            raise ValueError("Enter an app name.")
+        if key not in self.apps:
+            if len(self.apps) >= MAX_APPS:
+                raise ValueError("Remove an app with /app-drop before adding another.")
+            self.apps[key] = Conversation(max_turns=6, max_chars=6000)
+        self.active_app = key
+
     def messages(self, question: str, *, excerpts: tuple[str, ...] = ()) -> list[Message]:
         messages = []
         for prompt, answer in self.context:
@@ -95,11 +116,20 @@ class Conversation:
     def append(self, question: str, answer: str) -> None:
         if not question.strip() or not answer.strip():
             return
+        previous = self.turns
         self._turns.append((question, answer))
         size = sum(len(q) + len(a) for q, a in self._turns)
         while size > self._max_chars:
             old_question, old_answer = self._turns.popleft()
             size -= len(old_question) + len(old_answer)
+        if self.recall.enabled and self._turns:
+            retired = len(previous) + 1 - len(self._turns)
+            fields = {field_name(q) for q, _ in self._turns}
+            for prompt, _ in previous[:retired]:
+                field = field_name(prompt)
+                if not field or field not in fields:
+                    self.recall.retire(prompt, self.pins.items)
+            self.recall.forget_field(question)
 
     def purge(self, term: str) -> int:
         """Remove matching whole pairs, pins and the title; never split an exchange."""
@@ -117,11 +147,25 @@ class Conversation:
         if needle in self.title.casefold():
             self.title = ""
             removed += 1
+        kept_notes = [n for n in self.recall.notes if needle not in n.casefold()]
+        removed += len(self.recall.notes) - len(kept_notes)
+        self.recall.notes = kept_notes
+        for name, app in list(self.apps.items()):
+            if needle in name.casefold():
+                del self.apps[name]
+                removed += 1
+                if self.active_app == name:
+                    self.active_app = ""
+            else:
+                removed += app.purge(term)
         return removed
 
     def clear(self) -> None:
         self._turns.clear()
         self.pins.items.clear()
+        self.recall.notes.clear()
+        self.apps.clear()
+        self.active_app = ""
 
     def undo(self) -> bool:
         if not self._turns:

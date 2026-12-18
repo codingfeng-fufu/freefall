@@ -111,3 +111,88 @@ def test_reload_does_not_reuse_a_closed_topic_number(monkeypatch, tmp_path, caps
     assert "Topic 3: Blue" in output.out
     assert "Unknown topic" in output.err
     assert "* 1  Untitled" in output.out
+
+
+def test_reopen_keeps_notes_and_app_preferences_but_drops_app_turns(tmp_path):
+    profile = Profile(Config(provider="fake:demo", data_dir=str(tmp_path)), "work")
+    topics = profile.load()
+    topic = topics.current
+    topic.recall.enabled = True
+    topic.append("Our codename is Cedar.", "response")
+    for _ in range(8):
+        topic.append("filler", "response")
+    topic.select_app("Writer.exe")
+    topic.selected.pins.put("layout", "two columns")
+    topic.selected.append("window-only", "private reply")
+    profile.save(topics)
+    restored = profile.load().current
+    assert restored.selected is restored
+    assert restored.recall.select("codename") == [(1, "Our codename is Cedar.")]
+    restored.select_app("writer")
+    assert restored.selected.pins.items == {"layout": "two columns"}
+    assert not restored.selected.turns
+    assert b"Cedar" not in profile.store.path.read_bytes()
+
+
+def test_guide_reads_only_matching_app_preferences_and_rechecks_deletion(tmp_path):
+    import asyncio
+
+    from freefall.chat_profile import GuidePreferences
+    from freefall.server.session import Session
+
+    cfg = Config(provider="fake:demo", decider="fake", data_dir=str(tmp_path))
+    profile = Profile(cfg, "work")
+    topics = profile.load()
+    topics.current.pins.put("project", "private-topic")
+    topics.current.select_app("Mail")
+    topics.current.selected.pins.put("style", "short subject")
+    profile.save(topics)
+    session = Session(cfg, ws=object())
+    session.guide_preferences = GuidePreferences(cfg, "work", "1", "mail.exe")
+
+    async def hints(app="Mail", mode="guide", capture="app", provider="fake:demo", user=True):
+        session.target_app, session.mode, session.capture_mode = app, mode, capture
+        brain = session.brain(planning=True)
+        await session._add_guide_preferences(brain, provider, user)
+        assert "private-topic" not in str(brain.hints)
+        assert all(note in brain.private_hints for note in brain.hints if "short subject" in note)
+        return str(brain.hints)
+
+    async def exercise():
+        assert "short subject" in await hints()
+        for args in [
+            dict(app="Mailspring"),
+            dict(mode="dry-run"),
+            dict(mode="background"),
+            dict(capture="screen"),
+            dict(provider="fake:other"),
+            dict(user=False),
+        ]:
+            assert "short subject" not in await hints(**args)
+        session.app_notes = False
+        assert "short subject" not in await hints()
+        session.app_notes = True
+        topics.current.selected.pins.remove("style")
+        profile.save(topics)
+        assert "short subject" not in await hints()
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        session.tasks.close()
+
+
+def test_old_profile_remains_readable_and_upgrades_on_save(tmp_path):
+    profile = Profile(Config(provider="fake:demo", data_dir=str(tmp_path)), "work")
+    profile.load()
+    row = {"id": 2, "title": "old", "limit": 1, "turns": [["question", "answer"]], "pins": {"a": "b"}}
+    profile.store.save({"version": 1, "topics": [row], "active": 2, "next_id": 8})
+    original = profile.store.path.read_bytes()
+    topics = profile.load()
+    assert profile.store.path.read_bytes() == original
+    assert not topics.current.recall.enabled and not topics.current.apps
+    topics.current.recall.enabled = True
+    profile.save(topics)
+    loaded = profile.load()
+    assert loaded.current.recall.enabled and loaded.next_id == 8
+    assert loaded.current.turns == (("question", "answer"),) and loaded.current.pins.items == {"a": "b"}
