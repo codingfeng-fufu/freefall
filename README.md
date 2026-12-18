@@ -201,6 +201,14 @@ freefall run --live --text "search for Jev in the browser" \
 
 For a text-only conversation, run `freefall chat` with the configured planner or choose one with `freefall chat --provider ollama:your-model`. Enter a question, then follow up on the answer. The command sends your current question and up to eight previous exchanges (24,000 characters of history) to that provider. It prints replies as text, with no screen capture or desktop actions.
 
+To use an external Chat Completions service, run `freefall chat --api-profile provider.json`. The UTF-8 file contains connection details only. For example:
+
+```json
+{"type": "openai-compatible", "name": "My gateway", "base_url": "https://example.org/v1", "model": "vendor/model"}
+```
+
+Review the destination before entering the API key at the hidden prompt. Freefall tests the stream with a single sample question, then starts the chat. Use HTTPS for remote endpoints. With `--memory` on Windows the profile also depends on the JSON file path. Use a separate file or memory name for each account.
+
 Use `/new Travel` to start a topic, `/topics` to list them and `/switch 1` to return. Each of up to 12 topics has its own history. `/rename Title` changes the current title and `/close` discards that topic. By default all topics expire on exit.
 
 Pin a short fact for the current topic with `/remember project = Cedar`. The pin survives the eight-exchange window. Reuse its name to update it, list pins with `/pins`, or remove one with `/unpin project`. Up to 12 pins (240 characters each) accompany normal questions as quoted user data. Removing a pin keeps past replies. `/clear` removes both pins and exchanges. Pins follow the lifetime of the topic.

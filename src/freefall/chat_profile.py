@@ -10,11 +10,13 @@ from .conversation import Conversation, Topics
 
 
 class Profile:
-    def __init__(self, cfg: Config, name: str):
+    def __init__(self, cfg: Config, name: str, *, api_profile: str | None = None):
         if not name.strip() or len(name) > 64 or not name.isprintable():
             raise ValueError("Choose a printable profile name of 1 to 64 characters.")
         vendor, _ = split_spec(cfg.provider)
         scope = ("cli", cfg.provider, cfg.base_url(vendor), name.strip())
+        if api_profile is not None:
+            scope += ("import", str(Path(api_profile).resolve()))
         self.store = ChatStore(Path(cfg.data_dir) / "chat", scope)
 
     def load(self) -> Topics:

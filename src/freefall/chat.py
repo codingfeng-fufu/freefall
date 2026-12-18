@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import replace
+from pathlib import Path
 
 from .brain.stream_guard import StreamGuard
 from .chat_profile import Profile
@@ -125,18 +127,38 @@ def _command(topics: Topics, command: str, argument: str, *, write: Callable[[st
         write(f"Topic {topics.active}: {topics.current.title or 'Untitled'}\n")
 
 
-async def chat(cfg: Config, *, memory: str | None = None) -> int:
+async def chat(cfg: Config, *, memory: str | None = None, api_profile: str | None = None) -> int:
     from .providers import VENDORS, get_provider
 
+    imported = None
+    if api_profile is not None:
+        from .external_api import VENDOR, ApiSpec
+
+        try:
+            imported = ApiSpec.load(Path(api_profile))
+            cfg = replace(
+                cfg, provider=f"{VENDOR}:{imported.model}", base_urls={**cfg.base_urls, VENDOR: imported.base_url}
+            )
+            if cfg.base_url(VENDOR) != imported.base_url:
+                raise ValueError("A base URL override conflicts with the imported profile.")
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from exc
     vendor, _ = split_spec(cfg.provider)
     if VENDORS.get(vendor) in {"chatgpt", "gemini_live", "gemini_computer_use", "openai_realtime"}:
         raise ConfigError("chat requires a text provider, e.g. --provider ollama:your-model")
     try:
-        profile = Profile(cfg, memory) if memory is not None else None
+        profile = Profile(cfg, memory, api_profile=api_profile) if memory is not None else None
         topics = profile.load() if profile else Topics()
     except (OSError, ValueError) as exc:
         raise ConfigError(str(exc)) from exc
-    provider = get_provider(cfg.provider, cfg)
+    if imported is None:
+        provider = get_provider(cfg.provider, cfg)
+    else:
+        try:
+            provider = await imported.connect()
+        except (ValueError, ProviderError, EOFError) as exc:
+            await aclose_all()
+            raise ConfigError(str(exc) or "Connection cancelled.") from exc
     interactive = sys.stdin.isatty()
     if interactive:
         mode = "Encrypted profile. Changes are saved automatically." if profile else "Topics last until exit."
