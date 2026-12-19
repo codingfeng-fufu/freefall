@@ -96,6 +96,21 @@ I tested four pairs in both orders on Windows: billing and inventory databases, 
 
 Warm median lookup over 80 calls per mode went from 0.23 to 0.33 ms for keywords and 1.76 to 1.28 ms for local BGE. These small fixtures measure prompt contents and local lookup time. The original 18 Chinese cases returned the same notes in both modes.
 
+## Offline follow-up: Chinese questions without a question mark
+
+On [`f69668b`](https://github.com/codingfeng-fufu/freefall/commit/f69668bbc9303c35313d5fd923f37599ef84fcd7), asking “设计团队预算是多少” (“What is the design team budget?”) could replace a saved amount with the question itself. Adding a question mark preserved the answer.
+
+I tested [ten Chinese questions](../tests/test_chat_recall.py) with keywords and local BGE. Each fact had left the eight-turn window before I asked the unpunctuated question. After eight more turns, I reloaded the encrypted Windows profile and asked again with a question mark. Separate controls started with a punctuated question or with no stored fact. I inspected the requests to a fake provider.
+
+| Cases out of ten | Keyword before → after | Local BGE before → after |
+|---|---:|---:|
+| Original note sent on the first unpunctuated question | 0 → 10 | 0 → 10 |
+| Original note still sent after reload | 0 → 10 | 0 → 10 |
+| No stored fact, but the question itself was recalled as a note | 6 → 0 | 6 → 0 |
+| Original note sent when the first question had punctuation | 10 → 10 | 10 → 10 |
+
+Median warm lookup over 120 calls per mode went from 0.09 to 0.18 ms for keywords and 1.04 to 1.21 ms for BGE. The original 18 Chinese cases returned the same notes as before. This measures text handling and recall on selected question forms. No microphone or hosted model was involved.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).

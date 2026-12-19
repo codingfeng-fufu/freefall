@@ -637,3 +637,76 @@ def test_paused_multi_fact_update_does_not_learn_replacement_or_drop_other_note(
     history.recall.enabled = True
     history.append("next", "ok")
     assert history.recall.notes == ["Our build tool is Gradle."]
+
+
+@pytest.mark.parametrize(
+    ("statement", "question"),
+    [
+        ("产品例会定在周一。", "产品例会是周几"),
+        ("设计团队预算是430元。", "设计团队预算是多少"),
+        ("发布会定在周三。", "发布会定在哪天"),
+        ("验收时间定在下午三点。", "验收时间是几点"),
+        ("订单数据库选用 SQLite。", "订单数据库选用哪种"),
+        ("项目负责人是林舟。", "项目负责人是谁"),
+        ("交付日期定在11月17日。", "交付日期是几号"),
+        ("我们的办公地点是杭州。", "办公地点是哪里"),
+        ("测试机预算是3850元。", "测试机预算是多少钱"),
+        ("财务周会定于下周二。", "财务周会改到哪一天"),
+    ],
+)
+def test_chinese_question_without_a_question_mark_keeps_the_answer(monkeypatch, tmp_path, statement, question):
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        [
+            "/recall on",
+            statement,
+            *(["next"] * 8),
+            question,
+            *(["next"] * 8),
+            question + "？",
+        ],
+    )
+    for request in (sent[9], sent[-1]):
+        assert statement in request[-1]
+    assert sent[-1][-1].count(question) == 1  # The question itself was never stored as a fact.
+
+
+def test_question_while_paused_does_not_invalidate_a_real_correction():
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    history.append("产品例会定在周一。", "ok")
+    history.append("next", "ok")
+    history.append("产品例会改到周四。", "ok")
+    history.append("next", "ok")
+    history.recall.enabled = False
+    history.append("产品例会改到哪天。", "ok")
+    history.recall.enabled = True
+    history.append("next", "ok")
+    assert history.recall.notes == ["产品例会改到周四。"]
+
+
+def test_unanswered_question_is_not_an_earlier_note():
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    history.append("项目负责人是谁", "unknown")
+    history.append("next", "ok")
+    assert not history.recall.notes
+
+
+def test_restore_skips_old_question_and_keeps_independent_facts():
+    recall = Recall()
+    recall.restore({"enabled": True, "notes": ["设计团队预算是430元。", "设计团队预算是多少", "项目代号是哪吒。"]})
+    assert recall.notes == ["设计团队预算是430元。", "项目代号是哪吒。"]
+
+
+@pytest.mark.parametrize(
+    "statement", ["项目负责人是小周。", "项目代号是哪吒。", "团队预算是几百元。", "时间定在周五。"]
+)
+def test_concrete_statement_survives_chinese_question_filter(statement):
+    recall = Recall()
+    recall.enabled = True
+    recall.retire(statement, {})
+    assert recall.notes == [statement]
+    recall.restore({"enabled": True, "notes": [statement]})
+    assert recall.notes == [statement]

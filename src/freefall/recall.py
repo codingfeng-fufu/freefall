@@ -26,6 +26,13 @@ STATEMENT = re.compile(
 QUESTION = re.compile(
     r"[?？]|(?:吗|呢|么)[。！!]*$|^(?:帮我|能否|怎么|如何|能不能|是否|请问|what |how |when |why )", re.I
 )
+# A transcript may omit the question mark. "预算是多少" asks for a
+# value and must neither invalidate "预算是430元" nor become a saved fact.
+_FIELD_QUESTION = re.compile(
+    rf"(?:{_CHANGE}|是|为|在|有|用|：|=)\s*"
+    r"(?:谁|多少(?:钱|元)?|几点(?:钟)?|几号|(?:周|星期|礼拜)几|哪(?:里|儿|一?[天个种家款位])|什么时候)"
+    r"[啊呀呢吗]?[。.!！]*$"
+)
 CONCEPTS = (
     re.compile(r"代号|别名|项目名|工程名|取.{0,4}名字|起.{0,4}名字|code.?name", re.I),
     re.compile(r"例会|开会|周会|会议|meeting|standup", re.I),
@@ -136,7 +143,7 @@ _RESCHEDULE = re.compile(r"^(we|i)\s+(?:moved|rescheduled)\s+(?:the\s+)?(.{2,48}
 
 
 def _tentative(note: str) -> bool:
-    return bool(QUESTION.search(note) or _TENTATIVE.search(note))
+    return bool(QUESTION.search(note) or _FIELD_QUESTION.search(note) or _TENTATIVE.search(note))
 
 
 def field_name(note: str) -> str:
@@ -195,6 +202,9 @@ class Recall:
         # keeping the newest per field, so changing one leaves the other intact.
         statements = [part for note in notes for part in _ENGLISH_BOUNDARY.split(note)]
         for note in reversed(statements):
+            # Older profiles could retain an unpunctuated question as a note.
+            if _FIELD_QUESTION.search(note):
+                continue
             key = field_name(note)
             if key and key in seen:
                 continue
