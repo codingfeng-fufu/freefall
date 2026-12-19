@@ -803,3 +803,81 @@ def test_owner_comes_from_the_subject_even_when_the_value_mentions_someone_else(
     recall.retire(shared, {})
     for question, expected in ((mine, personal), (ours, shared)):
         assert [note for _, note in recall.select(question, lambda q, notes: [0.9] * len(notes))] == [expected]
+
+
+@pytest.mark.parametrize(
+    ("name", "other", "replaced", "question"),
+    [
+        ("age", "Our storage is Glacier.", "Our age is 21.", "What is our storage?"),
+        ("region", "Our backup region is Dublin.", "Our region is Kyoto.", "What is our backup region?"),
+        ("color", "Our codename is Color.", "Our color is Blue.", "What is our codename?"),
+        ("项目", "项目负责人是林舟。", "我们的项目是北斗。", "项目负责人是谁？"),
+        ("预算", "设计团队预算是430元。", "预算是870元。", "设计团队预算是多少？"),
+        ("代号", "客户代号是牡丹。", "代号是青松。", "客户代号是什么？"),
+    ],
+)
+@pytest.mark.parametrize("pin_first", [False, True])
+def test_pins_replace_only_the_named_field(monkeypatch, tmp_path, name, other, replaced, question, pin_first):
+    pin = [f"/remember {name}=new"]
+    lines = [other, replaced, *(["next"] * 8)]
+    commands = pin + lines if pin_first else lines + pin
+    sent = chat(monkeypatch, tmp_path, ["/recall on", *commands, f"/unpin {name}", question])
+    assert other in sent[-1][-1]
+    assert replaced not in sent[-1][-1]
+
+
+@pytest.mark.parametrize("pin_first", [False, True])
+def test_explicit_pin_honors_the_owner_of_a_rescheduled_meeting(pin_first):
+    recall = Recall()
+    recall.enabled = True
+    pins = {"OUR meeting": "Saturday"}
+    for note in ("I moved the meeting to Monday.", "We moved the meeting to Friday."):
+        recall.retire(note, pins if pin_first else {})
+    if not pin_first:
+        recall.supersede("OUR meeting")
+    assert recall.notes == ["I moved the meeting to Monday."]
+
+
+def test_pin_names_inside_unstructured_statements_do_not_remove_them():
+    recall = Recall()
+    recall.enabled = True
+    recall.retire("We use a storage layer.", {"age": "21"})
+    recall.supersede("age")
+    assert recall.notes == ["We use a storage layer."]
+
+
+def test_reloading_a_pin_reconciles_a_rescheduled_note_without_erasing_personal_plans():
+    topic = Conversation()
+    topic.pins.put("our meeting", "Friday")
+    topic.restore_recall(
+        {"enabled": True, "notes": ["My meeting is Tuesday.", "We moved the meeting to Thursday."]}, []
+    )
+    assert topic.recall.notes == ["My meeting is Tuesday."]
+
+
+@pytest.mark.parametrize(
+    ("pin", "matching", "unrelated"),
+    [
+        ("my budget", "My budget is 430.", "Our budget is 710."),
+        ("我们的预算", "我们的预算是430元。", "我的预算是710元。"),
+        ("database", "Our database uses SQLite.", "Our inventory database uses Postgres."),
+        ("age", "The age is 21.", "The storage is Azure."),
+        ("订单数据库", "订单数据库使用 SQLite。", "库存数据库使用 MySQL。"),
+        ("数据库", "我们的数据库使用 SQLite。", "库存数据库使用 MySQL。"),
+    ],
+)
+def test_pin_matching_respects_qualified_fields(pin, matching, unrelated):
+    recall = Recall()
+    recall.enabled = True
+    recall.notes = [matching, unrelated]
+    recall.supersede(pin)
+    assert recall.notes == [unrelated]
+
+
+def test_pin_with_empty_normalized_name_does_not_suppress_every_note():
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    history.pins.put("的", "example")
+    history.append("我们的项目代号是桔梗。", "ok")
+    history.append("next", "ok")
+    assert history.recall.notes == ["我们的项目代号是桔梗。"]

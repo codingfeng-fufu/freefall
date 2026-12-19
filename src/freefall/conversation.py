@@ -82,6 +82,7 @@ class Conversation:
 
     def restore_recall(self, data: dict, allowed: list[bool] | None) -> None:
         self.recall.restore(data)
+        self.recall.supersede(*self.pins.items)
         # Older profiles lack per-turn consent. Keep their history, without mining it later.
         if allowed is None:
             allowed = [False] * len(self._turns)

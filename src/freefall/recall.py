@@ -173,7 +173,7 @@ def _tentative(note: str) -> bool:
     return bool(QUESTION.search(note) or _FIELD_QUESTION.search(note) or _TENTATIVE.search(note))
 
 
-def field_name(note: str) -> str:
+def _field_label(note: str) -> str:
     """Match a named field conservatively, without guessing from the value."""
     note = note.strip().rstrip("。.!！")
     if _tentative(note):
@@ -183,12 +183,30 @@ def field_name(note: str) -> str:
         subject = moved[2].casefold()
         if not subject.startswith(("my ", "our ", "your ", "their ")):
             subject = f"{owner} {subject}"
-        return _normalize(subject)
+        return subject
     if match := _ASSIGNMENT.match(note):
-        # "我们选用 ..." names an owner but no field. Two unrelated choices
-        # made by the same person must not overwrite each other.
-        return _normalize(match[1].removeprefix("我们"))
+        return match[1]
     return ""
+
+
+def field_name(note: str) -> str:
+    # "我们选用 ..." names an owner but no field. Two unrelated choices
+    # made by the same person must not overwrite each other.
+    return _normalize(_field_label(note).removeprefix("我们"))
+
+
+_PIN_PREFIX = re.compile(r"^(?:(?:my|our|the)\s+|我们的?|我的)", re.I)
+_USES = re.compile(r"^(.{2,48}?)(?:\s+uses\s+|使用)\s*\S", re.I)
+
+
+def _matches_pin(note: str, keys: set[str]) -> bool:
+    """Compare complete labels, so a pin for age cannot erase storage."""
+    if not keys:
+        return False
+    label = _field_label(note)
+    if not label and (match := _USES.match(note)):
+        label = match[1]
+    return _normalize(label) in keys or _normalize(_PIN_PREFIX.sub("", label)) in keys
 
 
 # Split English periods only before a new statement or question. Keep
@@ -241,10 +259,10 @@ class Recall:
                 break
         self.enabled, self.notes = enabled, list(reversed(kept))
 
-    def supersede(self, name: str) -> None:
-        key = _normalize(name)
-        if key:
-            self.notes = [note for note in self.notes if key not in _normalize(note)]
+    def supersede(self, *names: str) -> None:
+        keys = {_normalize(name) for name in names} - {""}
+        if keys:
+            self.notes = [note for note in self.notes if not _matches_pin(note, keys)]
 
     def forget_field(self, prompt: str) -> None:
         # A pause prevents learning a replacement, but still invalidates the old value.
@@ -254,12 +272,13 @@ class Recall:
     def retire(self, prompt: str, pins: dict[str, str], *, newer: set[str] | None = None) -> None:
         if not self.enabled or prompt.lstrip().startswith("/") or _private(prompt):
             return
+        keys = {_normalize(name) for name in pins} - {""}
         for note in _sentences(prompt):
             if not 4 <= len(note) <= MAX_CHARS or _tentative(note):
                 continue
             if not (STATEMENT.search(note) or _RESCHEDULE.match(note)):
                 continue
-            if any(_normalize(name) in _normalize(note) for name in pins):
+            if _matches_pin(note, keys):
                 continue
             field = field_name(note)
             if field and newer and field in newer:

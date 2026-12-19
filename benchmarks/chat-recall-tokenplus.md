@@ -125,6 +125,20 @@ I used [six pairs of English and Chinese facts](../tests/test_chat_recall.py) on
 
 Warm median lookup across 240 calls per mode went from 0.21 to 0.19 ms for keywords and 1.61 to 1.38 ms for BGE. These fixtures measure earlier notes within one topic. Recent exchanges and pinned facts follow their existing inclusion rules.
 
+## Offline follow-up: pins and overlapping field names
+
+On [`69aa9ec`](https://github.com/codingfeng-fufu/freefall/commit/69aa9ec859cb7cd558bdb408d6f7884cb1798f0e), pinning `age` could erase a storage note because “storage” contains “age”. Pinning `预算` (budget) also suppressed `设计团队预算` (design team budget). A pin now matches the complete field label, with common possessive prefixes optional. A matching word in a value alone does not replace the note.
+
+I checked [field collisions](../tests/test_chat_recall.py) with 12 English and Chinese pairs. Each pair ran twice, pinning either before the statements or after they had left the eight-turn window. I reloaded the encrypted Windows profile and checked the preview and outgoing messages to a fake provider, including a one-off control and a follow-up after removing the pin.
+
+| Cases out of 24 per mode | Keyword before → after | Local BGE before → after |
+|---|---:|---:|
+| Distinct fact retrieved with the pin active | 0 → 24 | 0 → 24 |
+| Distinct fact retrieved after removing the pin | 0 → 24 | 0 → 24 |
+| Obsolete value retained or returned | 0 → 0 | 0 → 0 |
+
+In 24 additional controls per mode, only the replaced fact existed. The follow-up after unpinning included no earlier note in every case. With the distinct note retained, median warm lookup across 120 calls took 0.21 ms for keywords and 1.81 ms for BGE. The baseline had no notes left to search. The original 18 Chinese queries returned the same notes as before.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).
