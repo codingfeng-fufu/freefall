@@ -710,3 +710,96 @@ def test_concrete_statement_survives_chinese_question_filter(statement):
     assert recall.notes == [statement]
     recall.restore({"enabled": True, "notes": [statement]})
     assert recall.notes == [statement]
+
+
+@pytest.mark.parametrize(
+    ("personal", "shared", "mine", "ours"),
+    [
+        ("My meeting is Monday.", "Our meeting is Tuesday.", "When is my meeting?", "When is our meeting?"),
+        ("我的例会定在周三。", "我们的例会定在周四。", "我的例会是周几？", "我们的例会是周几？"),
+        (
+            "My travel budget is 430.",
+            "Our travel budget is 870.",
+            "What is my travel budget?",
+            "What is our travel budget?",
+        ),
+        ("我的差旅预算是430元。", "我们的差旅预算是870元。", "我的差旅预算是多少？", "我们的差旅预算是多少？"),
+        (
+            "My database is Postgres.",
+            "Our database is SQLite.",
+            "Which database do I use?",
+            "Which database do we use?",
+        ),
+        ("我的项目代号是山楂。", "我们的项目代号是榴莲。", "我的项目代号是什么？", "我们的项目代号是什么？"),
+    ],
+)
+@pytest.mark.parametrize("tied", [False, True])
+def test_personal_and_shared_questions_keep_earlier_notes_separate(
+    monkeypatch, tmp_path, personal, shared, mine, ours, tied
+):
+    def scorer(path, warn):
+        return lambda question, notes: [0.9] * len(notes)
+
+    monkeypatch.setattr("freefall.chat.local_scorer", scorer)
+    options = ["--recall-model", str(tmp_path)] if tied else []
+    for notes in ([personal], [shared], [personal, shared], [shared, personal]):
+        sent = chat(monkeypatch, tmp_path, ["/recall on", *notes, *(["next"] * 8), mine, ours], *options)
+        for prompt, wanted, other in ((sent[-2][-1], personal, shared), (sent[-1][-1], shared, personal)):
+            assert other not in prompt
+            assert (wanted in prompt) == (wanted in notes)
+
+
+def test_rescheduling_my_meeting_does_not_supply_a_date_for_our_meeting():
+    recall = Recall()
+    recall.enabled = True
+    recall.retire("I rescheduled the meeting to Friday.", {})
+    recall.retire("We moved the meeting to Sunday.", {})
+    assert recall.select("When is my meeting?") == [(1, "I rescheduled the meeting to Friday.")]
+    assert recall.select("When is our meeting?") == [(2, "We moved the meeting to Sunday.")]
+
+
+def test_unqualified_and_comparison_questions_can_still_see_both_notes():
+    recall = Recall()
+    recall.enabled = True
+    recall.retire("My budget is 430.", {})
+    recall.retire("Our budget is 870.", {})
+    for question in ("What is the budget?", "How do my budget and our budget compare?"):
+        assert {note for _, note in recall.select(question)} == set(recall.notes)
+
+
+def test_possessive_takes_priority_over_the_person_making_the_change():
+    recall = Recall()
+    recall.enabled = True
+    recall.retire("I rescheduled our meeting to Monday.", {})
+    recall.retire("We moved my meeting to Friday.", {})
+    assert recall.select("When is our meeting?") == [(1, "I rescheduled our meeting to Monday.")]
+    assert recall.select("When is my meeting?") == [(2, "We moved my meeting to Friday.")]
+
+
+def test_neutral_description_is_still_available_for_both_owners():
+    recall = Recall()
+    recall.enabled = True
+    recall.retire("The meeting is Monday.", {})
+    for question in ("When is our meeting?", "When is my meeting?"):
+        assert recall.select(question) == [(1, "The meeting is Monday.")]
+
+
+@pytest.mark.parametrize(
+    ("personal", "shared", "mine", "ours"),
+    [
+        (
+            "My meeting is at our office.",
+            "Our meeting is at my house.",
+            "Where is my meeting?",
+            "Where is our meeting?",
+        ),
+        ("我使用 SQLite 数据库。", "我们使用 PostgreSQL 数据库。", "我用什么数据库？", "我们用什么数据库？"),
+    ],
+)
+def test_owner_comes_from_the_subject_even_when_the_value_mentions_someone_else(personal, shared, mine, ours):
+    recall = Recall()
+    recall.enabled = True
+    recall.retire(personal, {})
+    recall.retire(shared, {})
+    for question, expected in ((mine, personal), (ours, shared)):
+        assert [note for _, note in recall.select(question, lambda q, notes: [0.9] * len(notes))] == [expected]

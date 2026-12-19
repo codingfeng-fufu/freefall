@@ -127,6 +127,33 @@ def _matches_subjects(note: str, subjects: list[tuple[re.Pattern[str], set[str]]
     return True
 
 
+_PERSONAL = re.compile(r"\bmy\b|我的", re.I)
+_SHARED = re.compile(r"\bour\b|我们的", re.I)
+_OWNER_VERB = re.compile(r"\b(i|we)\s+(?:use|prefer|moved|rescheduled)\b|^(我(?:们)?)(?:使用|用|偏好|喜欢)", re.I)
+
+
+def _owner(text: str) -> str | None:
+    """Only distinguish the user's own facts from explicitly shared ones."""
+    personal = _PERSONAL.search(text)
+    shared = _SHARED.search(text)
+    if personal and shared:
+        return None  # A comparison can need both facts.
+    if personal:
+        return "my"
+    if shared:
+        return "our"
+    # "Which database do we use?" and "I moved the meeting to Friday."
+    if match := _OWNER_VERB.search(text):
+        return "my" if (match[1] or match[2]).lower() in {"i", "我"} else "our"
+    return None
+
+
+def _note_owner(note: str) -> str | None:
+    # In "My meeting is at our office", the office does not own the meeting.
+    assignment = _ASSIGNMENT.match(note)
+    return _owner(assignment[1] if assignment else note)
+
+
 def _normalize(text: str) -> str:
     return re.sub(r"[\s的，。:：=]", "", text.casefold())
 
@@ -247,11 +274,14 @@ class Recall:
         replacing = assigned_fields(question)
         words = _terms(question)
         subjects = _requested_subjects(question)
+        owner = _owner(question)
         concepts = [p for p in CONCEPTS if p.search(question)]
         similarities = scores(question, self.notes) if scores else [0.0] * len(self.notes)
         ranked = []
         for index, (note, cosine) in enumerate(zip(self.notes, similarities, strict=True), 1):
             if replacing and field_name(note) in replacing:
+                continue
+            if owner and _note_owner(note) not in (None, owner):
                 continue
             if _private(note) or not _matches_subjects(note, subjects):
                 continue

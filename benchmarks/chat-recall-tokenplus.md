@@ -111,6 +111,20 @@ I tested [ten Chinese questions](../tests/test_chat_recall.py) with keywords and
 
 Median warm lookup over 120 calls per mode went from 0.09 to 0.18 ms for keywords and 1.04 to 1.21 ms for BGE. The original 18 Chinese cases returned the same notes as before. This measures text handling and recall on selected question forms. No microphone or hosted model was involved.
 
+## Offline follow-up: personal and shared facts
+
+On [`8a7b9e2`](https://github.com/codingfeng-fufu/freefall/commit/8a7b9e294f9e95b21b8a73d785c7d3cf40c6770b), asking “我的差旅预算是多少？” (my travel budget) could send both my budget and the team's budget. The change filters conflicting first-person references before ranking earlier notes. Questions that compare both budgets or leave the owner unspecified can still retrieve both.
+
+I used [six pairs of English and Chinese facts](../tests/test_chat_recall.py) on Windows. Each pair ran with only one note, only the other note and both insertion orders. After eight filler exchanges and an encrypted profile reload, I asked about each owner and inspected the preview, the one-off control and the final request to a fake provider. Each mode had 48 scored requests.
+
+| Earlier notes in the request | Keyword before → after | Local BGE before → after |
+|---|---:|---:|
+| Other owner's note when the requested fact was missing | 12/12 → 0/12 | 12/12 → 0/12 |
+| Other owner's note when both facts were present | 24/24 → 0/24 | 20/24 → 0/24 |
+| Requested fact retained whenever available | 36/36 → 36/36 | 36/36 → 36/36 |
+
+Warm median lookup across 240 calls per mode went from 0.21 to 0.19 ms for keywords and 1.61 to 1.38 ms for BGE. These fixtures measure earlier notes within one topic. Recent exchanges and pinned facts follow their existing inclusion rules.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).
