@@ -74,11 +74,15 @@ _ATTRIBUTES = (
     re.compile(r"数据库|\bdatabase\b", re.I),
     re.compile(r"预算|\bbudget\b", re.I),
 )
-_GROUP_LABEL = re.compile(r"团队|部门|小组|\b(?:team|department|group)\b", re.I)
+_SUBJECT_LABEL = re.compile(
+    r"团队|部门|小组|(?:管理)?系统|服务(?!器|商)|"
+    r"\b(?:team|department|group|(?:management\s+)?(?:system|service)s?)\b",
+    re.I,
+)
 _FILLER = re.compile(
-    r"我们|这个|这次|哪个|哪种|什么|多少|请问|系统|项目|单台|每月|每年|选用|采用|使用|作为|默认|"
+    r"我们|这个|这次|哪个|哪种|什么|多少|请问|项目|单台|每月|每年|选用|采用|使用|作为|默认|"
     r"后端存储|后台存储|业务|[的是用]|"
-    r"\b(?:our|my|the|what|which|does|do|is|we|use|uses|for|an|monthly|annual|system|project)\b",
+    r"\b(?:our|my|the|what|which|does|do|is|we|use|uses|for|an|monthly|annual|project)\b",
     re.I,
 )
 
@@ -90,10 +94,10 @@ def _subject(text: str, attribute: re.Match[str]) -> set[str]:
     if suffix:
         prefix = suffix[1]
     subject = _FILLER.sub(" ", prefix)
-    # Strip group labels before forming Chinese bigrams. A shared "team"
-    # cannot distinguish design from engineering. Keep short IDs such as A.
-    if _GROUP_LABEL.search(subject):
-        name = _GROUP_LABEL.sub(" ", subject).strip()
+    # Remove shared labels before forming bigrams, or 订单管理系统 and
+    # 库存管理系统 match on 管理. Keep bare labels and short IDs such as B.
+    if _SUBJECT_LABEL.search(subject):
+        name = _SUBJECT_LABEL.sub(" ", subject).strip()
         if name:
             return _terms(name) or {name.casefold()}
     return _terms(subject)

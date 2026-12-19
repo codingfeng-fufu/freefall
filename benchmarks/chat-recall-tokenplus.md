@@ -59,6 +59,18 @@ The original subject check could still send a design team budget when asked for 
 
 The baseline was [`1a04c9d`](https://github.com/codingfeng-fufu/freefall/commit/1a04c9d175521aca9656c47d7ae956cad3420690). Median warm lookup time over five passes (160 lookups per mode) was 0.22 → 0.26 ms for keywords and 2.05 → 2.09 ms for hybrid recall. These are local timings on short fixtures. The counts measure which notes reached the prompt, independent of how a model might answer.
 
+## Offline follow-up: service and system names
+
+[The service-name cases](../tests/test_chat_recall.py) check whether a billing database enters a request about inventory. The English and Chinese examples cover eight pairs of database or budget statements, including controls with shorter names. Each pair ran with only the other note, only the matching note and both notes in either order. I checked the preview and the request to a fake provider after eight filler exchanges and an encrypted profile reload.
+
+| Retrieval mode | Wrong note when no match existed (8) | Wrong note when both existed (16) | Correct note retained when present (24) |
+|---|---:|---:|---:|
+| Keyword | 6 → 0 | 12 → 0 | 24 → 24 |
+| Equal similarity scores | 6 → 0 | 12 → 0 | 24 → 24 |
+| Local BGE hybrid | 6 → 0 | 0 → 0 | 24 → 24 |
+
+The left counts use [`9a7166c`](https://github.com/codingfeng-fufu/freefall/commit/9a7166cf16d571f35afe1e3f808a8bac58c74507). Over 160 warm lookups per mode, the keyword median was 0.22 ms in both runs and the BGE median went from 2.38 to 2.37 ms. This checks the outgoing context on these fixtures, independent of answer generation. The hosted results above are unchanged.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).

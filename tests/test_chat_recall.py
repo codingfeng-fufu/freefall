@@ -286,6 +286,68 @@ def test_group_filter_preserves_matching_notes_with_tied_scores(question, matchi
     assert recall.select(question, lambda q, notes: [0.90, 0.90]) == [(2, matching)]
 
 
+@pytest.mark.parametrize(
+    ("other", "matching", "question"),
+    [
+        (
+            "Our billing service database is Postgres.",
+            "Our inventory service database is SQLite.",
+            "Which database does the inventory service use?",
+        ),
+        (
+            "Our billing database is Postgres.",
+            "Our inventory database is SQLite.",
+            "Which database does inventory use?",
+        ),
+        ("订单管理系统数据库选用 PostgreSQL。", "库存管理系统数据库选用 SQLite。", "库存管理系统使用什么数据库？"),
+        ("订单系统数据库选用 PostgreSQL。", "库存系统数据库选用 SQLite。", "库存系统使用什么数据库？"),
+        ("订单服务数据库选用 PostgreSQL。", "库存服务数据库选用 SQLite。", "库存服务使用什么数据库？"),
+        (
+            "Our billing management system database is Postgres.",
+            "Our inventory management system database is SQLite.",
+            "Which database does the inventory management system use?",
+        ),
+        (
+            "Our search service budget is 810.",
+            "Our indexing service budget is 740.",
+            "What is the budget for the indexing service?",
+        ),
+        ("订单管理系统预算是810元。", "库存管理系统预算是740元。", "库存管理系统的预算是多少？"),
+    ],
+)
+@pytest.mark.parametrize("tied", [False, True])
+def test_service_name_selects_only_its_own_note(monkeypatch, tmp_path, other, matching, question, tied):
+    def scorer(path, warn):
+        return lambda q, notes: [0.9] * len(notes)
+
+    monkeypatch.setattr("freefall.chat.local_scorer", scorer)
+    options = ["--recall-model", str(tmp_path)] if tied else []
+    for earlier in ([other], [matching], [other, matching], [matching, other]):
+        sent = chat(monkeypatch, tmp_path, ["/recall on", *earlier, *(["next"] * 8), question], *options)
+        prompt = sent[-1][-1]
+        assert other not in prompt
+        if matching in earlier:
+            assert matching in prompt
+        else:
+            assert prompt == question
+
+
+@pytest.mark.parametrize(
+    ("question", "matching", "other"),
+    [
+        ("What is the service budget?", "Our service budget is 120.", "Our travel budget is 230."),
+        ("Which database does service B use?", "Our service B database is SQLite.", "Our service A database is DB2."),
+        ("库存管理系统的数据库是什么？", "库存数据库使用 SQLite。", "订单管理系统数据库选用 DB2。"),
+        ("服务器预算是多少？", "服务器预算是700元。", "客户服务预算是120元。"),
+    ],
+)
+def test_subject_labels_preserve_bare_labels_short_ids_and_names(question, matching, other):
+    recall = Recall()
+    recall.enabled = True
+    recall.notes = [other, matching]
+    assert recall.select(question, lambda q, notes: [0.9, 0.9]) == [(2, matching)]
+
+
 def test_rejecting_a_different_database_cannot_promote_an_unrelated_note():
     recall = Recall()
     recall.enabled = True
