@@ -549,3 +549,91 @@ def test_failed_reschedule_does_not_commit_or_send_the_superseded_note():
     assert "Monday" not in provider.calls[0]["messages"][-1].content
     assert history.recall.notes == ["Our meeting is Monday."]
     assert history.turns == (("next", "ok"),)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_two_english_facts_survive_independent_correction(monkeypatch, tmp_path, reverse):
+    billing = "Our billing database is Postgres."
+    inventory = "Our inventory database is SQLite."
+    question = "Which database does inventory use?"
+    prompt = f"{inventory} {billing}" if reverse else f"{billing} {inventory}"
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        [
+            "/recall on",
+            prompt,
+            *(["next"] * 8),
+            question,
+            "Our billing database is MariaDB.",
+            *(["next"] * 8),
+            question,
+            "Which database does billing use?",
+        ],
+    )
+    for request in (sent[9], sent[-2]):
+        assert inventory in request[-1]
+        assert "Postgres" not in str(request)
+    assert "MariaDB" in sent[-1][-1] and "Postgres" not in str(sent[-1])
+
+
+def test_two_sentences_can_update_a_field_without_saving_a_question():
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    history.append("Our meeting is Monday. What is the budget?", "ok")
+    history.append("next", "ok")
+    assert history.recall.notes == ["Our meeting is Monday."]
+    history.append("Our budget is 12.50. We moved the meeting to Friday.", "ok")
+    assert history.recall.notes == []
+    history.append("next", "ok")
+    assert history.recall.notes == ["Our budget is 12.50.", "We moved the meeting to Friday."]
+
+
+def test_reload_separates_combined_notes_before_resolving_newer_facts():
+    recall = Recall()
+    recall.restore(
+        {
+            "enabled": True,
+            "notes": [
+                "My contact is Dr. Li. Our build uses v1.2.3. Our meeting is Monday.",
+                "We moved the meeting to Friday.",
+            ],
+        }
+    )
+    assert recall.notes == ["My contact is Dr. Li.", "Our build uses v1.2.3.", "We moved the meeting to Friday."]
+
+
+def test_combined_legacy_notes_stay_bounded_and_retain_newest_fields():
+    recall = Recall()
+    recall.restore(
+        {
+            "enabled": True,
+            "notes": [f"Our project {i} is blue. Our client {i} is green." for i in range(MAX_NOTES)],
+        }
+    )
+    assert len(recall.notes) == MAX_NOTES
+    assert recall.notes[0] == f"Our project {MAX_NOTES // 2} is blue."
+    assert recall.notes[-1] == f"Our client {MAX_NOTES - 1} is green."
+
+
+def test_periods_in_examples_and_versions_are_not_field_boundaries():
+    recall = Recall()
+    recall.enabled = True
+    notes = ["We use e.g. the v3.12 image from build.example.org.", "My contact is Dr. I. Chen."]
+    for note in notes:
+        recall.retire(note, {})
+    assert recall.notes == notes
+    recall.retire("Our budget is 4.50. Our budget is 5.25.", {})
+    assert recall.notes == [*notes, "Our budget is 5.25."]
+
+
+def test_paused_multi_fact_update_does_not_learn_replacement_or_drop_other_note():
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    history.append("Our meeting is Monday. Our build tool is Gradle.", "ok")
+    history.append("next", "ok")
+    history.recall.enabled = False
+    history.append("Our status is green. We moved the meeting to Friday.", "ok")
+    history.recall.enabled = True
+    history.append("next", "ok")
+    assert history.recall.notes == ["Our build tool is Gradle."]

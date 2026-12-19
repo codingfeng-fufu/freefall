@@ -157,9 +157,19 @@ def field_name(note: str) -> str:
     return ""
 
 
+# Split English periods only before a new statement or question. Keep
+# decimals, versions and abbreviations such as "Dr. Li" and "e.g. the" intact.
+_ENGLISH_BOUNDARY = re.compile(
+    r"(?<=\.)(?<!\be\.g\.)(?<!\bi\.e\.)[ \t]+"
+    r"(?=(?:our|my|the|we|i|what|which|when|where|how|why|is|do|does|can|should|could|would)[ \t])",
+    re.I,
+)
+
+
 def _sentences(prompt: str):
     for sentence in re.split(r"(?<=[。！？!?；;])|\n", prompt):
-        yield " ".join(sentence.split())
+        for part in _ENGLISH_BOUNDARY.split(sentence):
+            yield " ".join(part.split())
 
 
 def assigned_fields(prompt: str) -> set[str]:
@@ -179,15 +189,19 @@ class Recall:
             raise ValueError("Invalid recall settings")
         if not all(isinstance(n, str) and n.isprintable() and 1 <= len(n) <= MAX_CHARS for n in notes):
             raise ValueError("Invalid earlier notes")
-        # Older snapshots may contain both wordings. Keep the most recent per field.
         seen = set()
         kept = []
-        for note in reversed(notes):
+        # Older profiles could store two facts in one note. Split before
+        # keeping the newest per field, so changing one leaves the other intact.
+        statements = [part for note in notes for part in _ENGLISH_BOUNDARY.split(note)]
+        for note in reversed(statements):
             key = field_name(note)
             if key and key in seen:
                 continue
             kept.append(note)
             seen.add(key)
+            if len(kept) == MAX_NOTES:
+                break
         self.enabled, self.notes = enabled, list(reversed(kept))
 
     def supersede(self, name: str) -> None:

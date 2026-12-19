@@ -82,6 +82,20 @@ I replayed [eight correction cases](../tests/test_chat_recall.py) against [`98b4
 
 The five failures involved rescheduling in Chinese and English, adjusting a budget, switching databases and dropping a possessive from a project name. For example, after “产品例会定在周一” followed by “产品例会改到周五”, the final prompt now contains Friday alone. The 18 earlier Chinese retrieval fixtures returned the same notes before and after this change. These examples target known failure patterns and do not measure model answer accuracy.
 
+## Offline follow-up: two facts in one message
+
+On [`f6cb222`](https://github.com/codingfeng-fufu/freefall/commit/f6cb222b630752ee8c0b0073c2674e702a98f72b), “Our billing database is Postgres. Our inventory database is SQLite.” became one note. Updating billing could erase the inventory fact or leave the old billing value attached to it, depending on sentence order.
+
+I tested four pairs in both orders on Windows: billing and inventory databases, design and travel budgets, meeting day and build tool, and project codename and team meeting. I added eight filler turns, reloaded the encrypted profile, asked about each fact, corrected one, added eight more turns and reloaded again. I inspected the messages sent to a fake provider and checked the recall preview and `/once`.
+
+| Cases out of eight | Keyword before → after | Local BGE before → after |
+|---|---:|---:|
+| Asking about one fact included the other before correction | 8 → 0 | 8 → 0 |
+| The unchanged fact remained retrievable without the obsolete value | 0 → 8 | 0 → 8 |
+| Either follow-up still contained the obsolete value | 4 → 0 | 4 → 0 |
+
+Warm median lookup over 80 calls per mode went from 0.23 to 0.33 ms for keywords and 1.76 to 1.28 ms for local BGE. These small fixtures measure prompt contents and local lookup time. The original 18 Chinese cases returned the same notes in both modes.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).
