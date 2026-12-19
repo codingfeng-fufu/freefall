@@ -7,7 +7,7 @@ from collections import deque
 
 from freefall.providers import Message
 
-from .recall import Recall, field_name
+from .recall import Recall, assigned_fields
 
 
 class Pins:
@@ -143,16 +143,15 @@ class Conversation:
         while size > self._max_chars:
             old_question, old_answer, _ = self._turns.popleft()
             size -= len(old_question) + len(old_answer)
-        if self.recall.enabled and self._turns:
-            retired = len(previous) + 1 - len(self._turns)
-            fields = {field_name(q) for q, _, _ in self._turns}
+        retired = len(previous) + 1 - len(self._turns)
+        if self.recall.enabled and self._turns and retired:
+            fields = set().union(*(assigned_fields(q) for q, _, _ in self._turns))
             for prompt, _, allowed in previous[:retired]:
                 # Several pairs can leave together under the character limit.
                 # A paused correction still supersedes any earlier retired value.
                 self.recall.forget_field(prompt)
-                field = field_name(prompt)
-                if allowed and (not field or field not in fields):
-                    self.recall.retire(prompt, self.pins.items)
+                if allowed:
+                    self.recall.retire(prompt, self.pins.items, newer=fields)
         self.recall.forget_field(question)
 
     def purge(self, term: str) -> int:

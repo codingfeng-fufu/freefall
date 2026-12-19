@@ -377,3 +377,175 @@ def test_paused_correction_during_bulk_eviction_blocks_the_earlier_value():
     history.recall.enabled = True
     history.append("x" * 62, "ok")
     assert not history.recall.notes
+
+
+@pytest.mark.parametrize(
+    ("original", "correction", "question", "old", "new"),
+    [
+        ("产品例会定在周一。", "产品例会改到周五。", "产品例会是周几？", "周一", "周五"),
+        ("设计团队预算是430元。", "设计团队预算调整到870元。", "设计团队预算是多少？", "430", "870"),
+        (
+            "订单管理系统数据库选用 PostgreSQL。",
+            "订单管理系统数据库改用 SQLite。",
+            "订单管理系统使用什么数据库？",
+            "PostgreSQL",
+            "SQLite",
+        ),
+        ("Our meeting is Monday.", "We moved the meeting to Friday.", "When is our meeting?", "Monday", "Friday"),
+        ("Our meeting is Monday.", "Our meeting is Friday.", "When is our meeting?", "Monday", "Friday"),
+        ("设计团队预算是430元。", "设计团队预算改为870元。", "设计团队预算是多少？", "430", "870"),
+        ("设计团队预算是430元。", "设计团队预算改成870元。", "设计团队预算是多少？", "430", "870"),
+        ("我们的项目代号是青松。", "项目代号改为海棠。", "项目代号是什么？", "青松", "海棠"),
+    ],
+)
+def test_correction_replaces_the_earlier_note_through_chat(
+    monkeypatch, tmp_path, original, correction, question, old, new
+):
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        [
+            "/recall on",
+            original,
+            *(["next"] * 8),
+            correction,
+            question,
+            *(["next"] * 8),
+            question,
+        ],
+    )
+    assert old not in str(sent[10]) and correction in sent[10]
+    assert old not in str(sent[-1]) and new in sent[-1][-1]
+
+
+@pytest.mark.parametrize("gap", [0, 8])
+def test_date_correction_during_pause_respects_subject_and_consent(gap):
+    history = Conversation(max_turns=2)
+    history.recall.enabled = True
+    history.append("产品例会定在周一。", "ok")
+    history.append("财务例会定在周二。", "ok")
+    for _ in range(gap):
+        history.append("filler", "ok")
+    history.recall.enabled = False
+    history.append("产品例会改到周五。", "ok")
+    history.recall.enabled = True
+    for _ in range(3):
+        history.append("filler", "ok")
+    assert history.recall.notes == ["财务例会定在周二。"]
+
+
+@pytest.mark.parametrize(
+    "proposed",
+    [
+        "设计团队预算调整到870元吗？",
+        "如果设计团队预算调整到870元，我们怎么办？",
+        "设计团队预算暂不调整到870元。",
+        "假如设计团队预算调整到870元。",
+        "设计团队预算改为？",
+        "设计团队预算调整到。",
+        "设计团队预算调整到870元的话会怎样",
+    ],
+)
+def test_proposed_changes_do_not_become_facts(proposed):
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    history.append("设计团队预算是430元。", "ok")
+    history.append("next", "ok")
+    history.append(proposed, "ok")
+    history.append("next", "ok")
+    assert history.recall.notes == ["设计团队预算是430元。"]
+
+
+def test_keep_distinct_owners_and_ignore_one_off_corrections(monkeypatch, tmp_path):
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        [
+            "/recall on",
+            "My meeting is Tuesday.",
+            "Our meeting is Monday.",
+            *(["next"] * 8),
+            "/once We moved the meeting to Friday.",
+            "When is our meeting?",
+        ],
+    )
+    assert sent[-2] == ["We moved the meeting to Friday."]
+    assert "Monday" in sent[-1][-1] and "Friday" not in sent[-1][-1]
+    recall = Recall()
+    recall.enabled = True
+    for note in ("My meeting is Tuesday.", "Our meeting is Monday.", "We moved the meeting to Friday."):
+        recall.retire(note, {})
+    assert recall.notes == ["My meeting is Tuesday.", "We moved the meeting to Friday."]
+
+
+def test_distinct_choices_by_one_owner_survive_retirement_and_reload():
+    records = [
+        "我们选用 PostgreSQL 作为业务数据库。",
+        "我们选用 Dragonfly 做缓存。",
+        "我们采用 Python 开发后端。",
+        "我们采用 Vue 开发前端。",
+    ]
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    for prompt in [*records, "next"]:
+        history.append(prompt, "ok")
+    assert history.recall.notes == records
+    restored = Recall()
+    restored.restore({"enabled": True, "notes": records})
+    assert restored.notes == records
+
+
+def test_correct_multiple_fields_without_losing_an_unrelated_statement():
+    history = Conversation(max_turns=2)
+    history.recall.enabled = True
+    history.append("产品例会定在周一。财务例会定在周二。", "ok")
+    history.append("设计团队预算是430元。", "ok")
+    history.append("产品例会改到周五。设计团队预算调整到870元。", "ok")
+    assert history.recall.notes == ["财务例会定在周二。"]
+    history.append("next", "ok")
+    history.append("next", "ok")
+    assert history.recall.notes == ["财务例会定在周二。", "产品例会改到周五。", "设计团队预算调整到870元。"]
+
+
+def test_reschedule_only_replaces_the_matching_meeting():
+    recall = Recall()
+    recall.enabled = True
+    recall.retire("Our meeting is Monday.", {})
+    recall.retire("Our planning meeting is Wednesday.", {})
+    recall.retire("We rescheduled our meeting to Friday.", {})
+    assert recall.notes == ["Our planning meeting is Wednesday.", "We rescheduled our meeting to Friday."]
+
+
+def test_restore_reconciles_earlier_conflicting_wordings_in_order():
+    recall = Recall()
+    recall.restore(
+        {
+            "enabled": True,
+            "notes": ["设计团队预算是430元。", "研发团队预算是510元。", "设计团队预算调整到870元。"],
+        }
+    )
+    assert recall.notes == ["研发团队预算是510元。", "设计团队预算调整到870元。"]
+
+
+def test_failed_reschedule_does_not_commit_or_send_the_superseded_note():
+    import asyncio
+
+    from freefall.chat import reply
+    from freefall.providers import ProviderError
+
+    class Interrupted(FakeProvider):
+        async def stream(self, messages, **kwargs):
+            self.calls.append({"messages": messages})
+            yield "partial"
+            raise ProviderError("stream interrupted")
+
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    history.append("Our meeting is Monday.", "ok")
+    history.append("next", "ok")
+    provider = Interrupted()
+    with pytest.raises(ProviderError):
+        asyncio.run(reply(provider, history, "We moved the meeting to Friday.", lambda chunk: None))
+    assert "Monday" not in provider.calls[0]["messages"][-1].content
+    assert history.recall.notes == ["Our meeting is Monday."]
+    assert history.turns == (("next", "ok"),)

@@ -16,8 +16,9 @@ PRIVATE = re.compile(
     r"(?:sk-|gh[pousr]_)\S+|://\S+|[a-z0-9_+/=-]{32,}",
     re.I,
 )
+_CHANGE = r"改[为成到至用]|调整[到为至]|设为|定[为在于]|选用|采用"
 STATEMENT = re.compile(
-    r"确定|决定|约定|选用|使用|采用|定于|定在|设为|默认|改为|截止|定为|代号|偏好|喜欢|习惯|"
+    rf"{_CHANGE}|确定|决定|约定|使用|默认|截止|代号|偏好|喜欢|习惯|"
     r"负责|要求|计划|保存到|存放|部署|预算|需要|必须|我的|我们|以后|希望|"
     r"\b(?:i|we|our|my|the)\b.*\b(?:is|are|use|prefer|chose|decided|will|need|uses)\b",
     re.I,
@@ -123,12 +124,46 @@ def _normalize(text: str) -> str:
     return re.sub(r"[\s的，。:：=]", "", text.casefold())
 
 
+_TENTATIVE = re.compile(
+    r"^(?:如果|假如|假设|要是|能否|是否|要不要|请问|请帮我|帮我|请将|请把|"
+    r"(?:if|suppose|should|would|could|can|is|did|do|does|has|have|please)\b)|"
+    rf"的话|(?:不|没|别|未|想|考虑|打算|可能|建议|计划|准备)(?:要|再)?(?:{_CHANGE})|"
+    rf"(?:{_CHANGE})\s*[。.!！]*$",
+    re.I,
+)
+_ASSIGNMENT = re.compile(rf"^(.{{2,48}}?)(?:{_CHANGE}|是|=|：|\s+is\s+)\s*\S", re.I)
+_RESCHEDULE = re.compile(r"^(we|i)\s+(?:moved|rescheduled)\s+(?:the\s+)?(.{2,48}?)\s+to\s+\S", re.I)
+
+
+def _tentative(note: str) -> bool:
+    return bool(QUESTION.search(note) or _TENTATIVE.search(note))
+
+
 def field_name(note: str) -> str:
-    # A later explicit assignment to the same field supersedes the old value.
-    if QUESTION.search(note):
+    """Match a named field conservatively, without guessing from the value."""
+    note = note.strip().rstrip("。.!！")
+    if _tentative(note):
         return ""
-    match = re.match(r"^(.{2,48}?)(?:改为|改成|设为|定为|是|=|：|\s+is\s+)", note, re.I)
-    return _normalize(match[1]) if match else ""
+    if moved := _RESCHEDULE.match(note):
+        owner = "our" if moved[1].lower() == "we" else "my"
+        subject = moved[2].casefold()
+        if not subject.startswith(("my ", "our ", "your ", "their ")):
+            subject = f"{owner} {subject}"
+        return _normalize(subject)
+    if match := _ASSIGNMENT.match(note):
+        # "我们选用 ..." names an owner but no field. Two unrelated choices
+        # made by the same person must not overwrite each other.
+        return _normalize(match[1].removeprefix("我们"))
+    return ""
+
+
+def _sentences(prompt: str):
+    for sentence in re.split(r"(?<=[。！？!?；;])|\n", prompt):
+        yield " ".join(sentence.split())
+
+
+def assigned_fields(prompt: str) -> set[str]:
+    return {field for sentence in _sentences(prompt) if (field := field_name(sentence))}
 
 
 class Recall:
@@ -144,7 +179,16 @@ class Recall:
             raise ValueError("Invalid recall settings")
         if not all(isinstance(n, str) and n.isprintable() and 1 <= len(n) <= MAX_CHARS for n in notes):
             raise ValueError("Invalid earlier notes")
-        self.enabled, self.notes = enabled, list(notes)
+        # Older snapshots may contain both wordings. Keep the most recent per field.
+        seen = set()
+        kept = []
+        for note in reversed(notes):
+            key = field_name(note)
+            if key and key in seen:
+                continue
+            kept.append(note)
+            seen.add(key)
+        self.enabled, self.notes = enabled, list(reversed(kept))
 
     def supersede(self, name: str) -> None:
         key = _normalize(name)
@@ -152,20 +196,23 @@ class Recall:
             self.notes = [note for note in self.notes if key not in _normalize(note)]
 
     def forget_field(self, prompt: str) -> None:
-        # A pause prevents learning a replacement. It must not resurrect the obsolete value.
-        if self.notes and (field := field_name(prompt)):
-            self.notes = [old for old in self.notes if field_name(old) != field]
+        # A pause prevents learning a replacement, but still invalidates the old value.
+        if self.notes and (fields := assigned_fields(prompt)):
+            self.notes = [n for n in self.notes if field_name(n) not in fields]
 
-    def retire(self, prompt: str, pins: dict[str, str]) -> None:
+    def retire(self, prompt: str, pins: dict[str, str], *, newer: set[str] | None = None) -> None:
         if not self.enabled or prompt.lstrip().startswith("/") or _private(prompt):
             return
-        for sentence in re.split(r"(?<=[。！？!?；;])|\n", prompt):
-            note = " ".join(sentence.split())
-            if not 4 <= len(note) <= MAX_CHARS or QUESTION.search(note) or not STATEMENT.search(note):
+        for note in _sentences(prompt):
+            if not 4 <= len(note) <= MAX_CHARS or _tentative(note):
+                continue
+            if not (STATEMENT.search(note) or _RESCHEDULE.match(note)):
                 continue
             if any(_normalize(name) in _normalize(note) for name in pins):
                 continue
             field = field_name(note)
+            if field and newer and field in newer:
+                continue
             self.notes = [old for old in self.notes if old != note and not (field and field_name(old) == field)]
             self.notes.append(note)
             del self.notes[:-MAX_NOTES]
@@ -173,12 +220,15 @@ class Recall:
     def select(self, question: str, scores: Scorer | None = None) -> list[tuple[int, str]]:
         if not self.enabled or not self.notes or len(question.strip()) < 2 or _private(question):
             return []
+        replacing = assigned_fields(question)
         words = _terms(question)
         subjects = _requested_subjects(question)
         concepts = [p for p in CONCEPTS if p.search(question)]
         similarities = scores(question, self.notes) if scores else [0.0] * len(self.notes)
         ranked = []
         for index, (note, cosine) in enumerate(zip(self.notes, similarities, strict=True), 1):
+            if replacing and field_name(note) in replacing:
+                continue
             if _private(note) or not _matches_subjects(note, subjects):
                 continue
             common = words & _terms(note)

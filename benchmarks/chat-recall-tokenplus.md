@@ -71,6 +71,17 @@ The baseline was [`1a04c9d`](https://github.com/codingfeng-fufu/freefall/commit/
 
 The left counts use [`9a7166c`](https://github.com/codingfeng-fufu/freefall/commit/9a7166cf16d571f35afe1e3f808a8bac58c74507). Over 160 warm lookups per mode, the keyword median was 0.22 ms in both runs and the BGE median went from 2.38 to 2.37 ms. This checks the outgoing context on these fixtures, independent of answer generation. The hosted results above are unchanged.
 
+## Offline follow-up: corrections after eight more turns
+
+I replayed [eight correction cases](../tests/test_chat_recall.py) against [`98b4109`](https://github.com/codingfeng-fufu/freefall/commit/98b4109ca094f408cdeab883efbb236e2f8434ff) and the correction patch. I entered a fact, added eight filler turns and reloaded the encrypted profile. Then I corrected the fact, asked about it, added eight more turns and reloaded again. Each run used a fake answering provider. The scores below describe the earlier notes sent to it on the final question.
+
+| Mode | Only the updated value | Only the old value | Both values |
+|---|---:|---:|---:|
+| Keyword | 3 → 8 | 3 → 0 | 2 → 0 |
+| Local BGE hybrid | 3 → 8 | 3 → 0 | 2 → 0 |
+
+The five failures involved rescheduling in Chinese and English, adjusting a budget, switching databases and dropping a possessive from a project name. For example, after “产品例会定在周一” followed by “产品例会改到周五”, the final prompt now contains Friday alone. The 18 earlier Chinese retrieval fixtures returned the same notes before and after this change. These examples target known failure patterns and do not measure model answer accuracy.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).
