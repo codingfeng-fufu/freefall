@@ -741,6 +741,86 @@ def test_chinese_question_without_a_question_mark_keeps_the_answer(monkeypatch, 
     assert sent[-1][-1].count(question) == 1  # The question itself was never stored as a fact.
 
 
+@pytest.mark.parametrize(
+    ("question", "matching", "other"),
+    [
+        ("地点是哪里？", "我们的地点定在杭州。", "会议地点定在苏州。"),
+        ("我们的地点在哪儿？", "我们的地点定在北京。", "我们的办公地点是天津。"),
+        ("地点在哪", "我们的地点定在武汉。", "培训地点定在深圳。"),
+        ("请问，地点定在哪里？", "我们的地点定在长沙。", "发货地点定在广州。"),
+        ("What is our location?", "Our location is Zurich.", "Our meeting location is Vienna."),
+        ("What's the location?", "The location is Perth.", "The delivery location is Sydney."),
+        ("会议地点在哪里？", "会议地点定在苏州。", "我们的地点定在杭州。"),
+        ("办公地点是哪里", "我们的办公地点是天津。", "会议地点定在杭州。"),
+        ("培训地点定在哪儿？", "培训地点定在厦门。", "面试地点定在福州。"),
+        ("发货地点在哪里？", "发货地点定在武汉。", "收货地点定在广州。"),
+        ("What is our meeting location?", "Our meeting location is Vienna.", "Our office location is Zurich."),
+        ("What is the location of the meeting?", "Our meeting location is Vienna.", "Our location is Zurich."),
+    ],
+)
+@pytest.mark.parametrize("tied", [False, True])
+def test_location_questions_keep_their_own_scope(monkeypatch, tmp_path, question, matching, other, tied):
+    monkeypatch.setattr("freefall.chat.local_scorer", lambda *_: lambda q, notes: [0.9] * len(notes))
+    for notes in ([other], [matching], [matching, other], [other, matching]):
+        sent = chat(
+            monkeypatch,
+            tmp_path,
+            ["/recall on", *notes, *(["next"] * 8), question],
+            *(["--recall-model", str(tmp_path)] if tied else []),
+        )
+        prompt = sent[-1][-1]
+        assert other not in prompt
+        if matching in notes:
+            assert matching in prompt
+        else:
+            assert prompt == question
+
+
+@pytest.mark.parametrize("remove", ["/unpin 地点", "/purge 宁波"])
+def test_unpinning_location_does_not_promote_meeting_location(monkeypatch, tmp_path, capsys, remove):
+    monkeypatch.setattr("freefall.chat.local_scorer", lambda *_: lambda q, notes: [0.9] * len(notes))
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        [
+            "/recall on",
+            "我们的地点定在杭州。会议地点定在苏州。",
+            "/remember 地点=宁波",
+            remove,
+            *(["next"] * 8),
+            "/recall 地点是哪里？",
+            "地点是哪里？",
+            "会议地点在哪里？",
+        ],
+        "--recall-model",
+        str(tmp_path),
+    )
+    assert "苏州" not in capsys.readouterr().out
+    assert sent[-2][-1] == "地点是哪里？"
+    assert "会议地点定在苏州。" in sent[-1][-1]
+
+
+def test_location_scope_preserves_owner_and_implicit_meeting_questions():
+    recall = Recall()
+    recall.enabled = True
+    recall.notes = ["My location is Perth.", "Our location is Rome.", "Our meeting is in Vienna."]
+    assert recall.select("What is my location?") == [(1, recall.notes[0])]
+    assert recall.select("What is our meeting location?") == [(3, recall.notes[2])]
+    assert recall.select("Where is our meeting?") == [(3, recall.notes[2])]
+    recall.notes = ["Our meeting is at 10:30.", "Our meeting is Monday."]
+    assert not recall.select("What is our meeting location?", lambda *_: [0.9, 0.9])
+
+
+def test_short_location_followup_cannot_replace_the_answer():
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    history.append("我们的地点在杭州。", "ok")
+    history.append("next", "ok")
+    history.append("我们的地点在哪", "ok")
+    history.append("next", "ok")
+    assert history.recall.select("地点是哪里？") == [(1, "我们的地点在杭州。")]
+
+
 def test_question_while_paused_does_not_invalidate_a_real_correction():
     history = Conversation(max_turns=1)
     history.recall.enabled = True

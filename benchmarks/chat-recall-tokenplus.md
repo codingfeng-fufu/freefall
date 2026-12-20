@@ -170,6 +170,19 @@ I used 16 English and Chinese question and note pairs with a distractor. For eac
 
 Across 192 warm lookups per mode the revised median was 0.25 ms for keywords and 1.51 ms for BGE. On the separate 18-question Chinese set, keywords retrieved 7/12 expected notes (previously 6/12) and BGE retained 10/12. Neither returned a note on the six unanswered questions. These examples do not cover arbitrary product names. The earlier unpin test still had 4/24 early removals where BGE supplied a meeting location for the ambiguous question “地点是哪里？” No removed value returned.
 
+## Location questions after removing a pin
+
+On [`d58a544`](https://github.com/codingfeng-fufu/freefall/commit/d58a5441d03483463edef1dd8f5dd9da6768a6b8), removing the general location left a separate meeting location intact. BGE supplied the meeting location for “地点是哪里？” in 4/24 early removals and 4/24 late removals. After the change both counts were 0/24. The second fact remained available in all 24 cases in each group. The removed value stayed out in both versions.
+
+I also ran [12 English and Chinese location questions](../tests/test_chat_recall.py) with just the requested fact, just the distractor and both insertion orders. Each mode had 48 requests after eight filler turns and an encrypted Windows profile reload. I compared the preview with the notes sent to a fake provider and checked that `/once` sent only the question.
+
+| Mode | Wrong location when the answer was missing (12) | Wrong location with both present (24) | Correct location when available (36) |
+|---|---:|---:|---:|
+| Keyword | 9 → 0 | 14 → 0 | 33 → 36 |
+| Local BGE | 12 → 0 | 4 → 0 | 36 → 36 |
+
+Median warm lookup time across 960 calls per mode and version went from 0.20 to 0.21 ms for keywords and 1.19 to 1.17 ms for BGE. The comparison covers direct location questions on synthetic notes. Other phrasings can still be ambiguous. No hosted answers were scored.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).

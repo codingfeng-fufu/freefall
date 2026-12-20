@@ -30,7 +30,7 @@ QUESTION = re.compile(
 # value and must neither invalidate "预算是430元" nor become a saved fact.
 _FIELD_QUESTION = re.compile(
     rf"(?:{_CHANGE}|是|为|在|有|用|：|=)\s*"
-    r"(?:谁|多少(?:钱|元)?|几点(?:钟)?|几号|(?:周|星期|礼拜)几|哪(?:里|儿|一?[天个种家款位])|什么时候)"
+    r"(?:谁|多少(?:钱|元)?|几点(?:钟)?|几号|(?:周|星期|礼拜)几|哪(?:里|儿|一?[天个种家款位])?|什么时候)"
     r"[啊呀呢吗]?[。.!！]*$"
 )
 _DATABASE = re.compile(r"数据库|数据存储|后端存储|存储引擎|postgres|mysql|sqlite|mongodb|mariadb|database", re.I)
@@ -173,7 +173,7 @@ _TENTATIVE = re.compile(
     rf"(?:{_CHANGE})\s*[。.!！]*$",
     re.I,
 )
-_ASSIGNMENT = re.compile(rf"^(.{{2,48}}?)(?:{_CHANGE}|是|=|：|\s+is\s+)\s*\S", re.I)
+_ASSIGNMENT = re.compile(rf"^(.{{2,48}}?)(?:{_CHANGE}|(?<=地点)在|是|=|：|\s+is\s+)\s*\S", re.I)
 _RESCHEDULE = re.compile(r"^(we|i)\s+(?:moved|rescheduled)\s+(?:the\s+)?(.{2,48}?)\s+to\s+\S", re.I)
 
 
@@ -205,6 +205,41 @@ def field_name(note: str) -> str:
 
 _PIN_PREFIX = re.compile(r"^(?:(?:my|our|the)\s+|我们的?|我的)", re.I)
 _USES = re.compile(r"^(.{2,48}?)(?:\s+uses\s+|使用)\s*\S", re.I)
+
+
+# A bare location and a meeting location are distinct fields. Compare
+# complete qualifiers so that even shared words like "team" cannot join them.
+_LOCATION = re.compile(
+    r"(?:请问[，,]?\s*)?(.{0,48}?)地点(?:(?:定在|定于|是|在)?哪[里儿]?|是什么|呢)?"
+    r"|(?:(?:(?:what|where)(?: is| was|['’]s)|do you remember)\s+)?"
+    r"(.{0,48}?)\blocation(?:\s+(?:of|for)\s+(.{1,48}))?",
+    re.I,
+)
+
+
+def _location_scope(text: str) -> str | None:
+    """Empty means the general location. None leaves ordinary questions alone."""
+    match = _LOCATION.fullmatch(text.strip().rstrip("?？.。!！"))
+    if not match:
+        return None
+    subject = match[3] or match[2] or match[1] or ""
+    if re.search(r"地点|\blocation\b", subject, re.I):
+        return None  # A comparison can ask for several locations.
+    return _normalize(_PIN_PREFIX.sub("", subject.lstrip()))
+
+
+def _matches_location(note: str, requested: str) -> bool:
+    label = _field_label(note)
+    scope = _location_scope(label)
+    if scope is not None:
+        return scope == requested
+    # "Our meeting is in Vienna" can supply a meeting location. A bare
+    # subject match like "Our meeting is Monday" cannot.
+    return bool(
+        requested
+        and _normalize(_PIN_PREFIX.sub("", label)) == requested
+        and re.search(r"\bis\s+(?:in|at)\s+(?!\d{1,2}(?::\d\d)?\s*(?:[ap]m)?[.!]?$)\S", note, re.I)
+    )
 
 
 def _matches_pin(note: str, keys: set[str]) -> bool:
@@ -337,6 +372,7 @@ class Recall:
         replacing = assigned_fields(question)
         words = _terms(question)
         subjects = _requested_subjects(question)
+        location = _location_scope(question)
         owner = _owner(question)
         concepts = [p for p in CONCEPTS if p.search(question)]
         similarities = scores(question, self.notes) if scores else [0.0] * len(self.notes)
@@ -348,8 +384,10 @@ class Recall:
                 continue
             if _private(note) or not _matches_subjects(note, subjects):
                 continue
+            if location is not None and not _matches_location(note, location):
+                continue
             common = words & _terms(note)
-            shared = any(p.search(note) for p in concepts)
+            shared = location is not None or any(p.search(note) for p in concepts)
             overlap = len(common) / max(1, len(words))
             literal = len(question) >= 3 and question.casefold() in note.casefold()
             score = cosine + min(0.10, overlap * 0.2) + (0.23 if shared else 0)

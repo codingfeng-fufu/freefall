@@ -221,6 +221,8 @@ While recall is off, normal chat still uses the recent exchanges. A statement ma
 
 For database and budget questions that name a subject, recall checks for matching subject terms before ranking notes. An explicit name helps distinguish, for example, a travel budget from a design budget. Use `/recall your question` to check ambiguous matches.
 
+Ask for the specific location you need. For example, “地点是哪里？” looks for a general location. “会议地点在哪里？” looks for the meeting location. Removing a general location pin leaves the meeting note available for a specific question.
+
 Keyword matching works offline. For local Chinese semantic search on Python 3.12 or 3.13, install `pip install ".[recall]"` from the source checkout. Put the BGE small Chinese v1.5 tokenizer and quantized ONNX export in a directory as `tokenizer.json` and `model_quantized.onnx`. Start `freefall chat --recall-model DIR`, then enable recall in the topic. If the local model cannot load, chat reports this and uses keyword matching.
 
 Use `/app Mail` to open an isolated app conversation inside the topic. `/remember style = short subject lines` sets a preference for Mail. `/app` lists apps, `/app-off` returns to the topic and `/app-drop Mail` removes that app's history and preferences. Each app keeps up to six exchanges in memory. Only explicit app preferences survive a profile reload. From the main topic, `/purge text` also removes matching notes and app records.
