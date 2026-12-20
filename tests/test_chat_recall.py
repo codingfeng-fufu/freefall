@@ -564,6 +564,64 @@ def test_distinct_choices_by_one_owner_survive_retirement_and_reload():
     assert restored.notes == records
 
 
+@pytest.mark.parametrize(
+    ("original", "change", "question"),
+    [
+        ("库存数据库使用 MySQL。", "库存数据库改用 SQLite。", "库存数据库用什么？"),
+        ("系统数据库使用 SQLite。", "系统数据库是 PostgreSQL。", "系统数据库是什么？"),
+        ("订单数据库选用 MariaDB。", "订单数据库使用 MySQL。", "订单数据库使用什么？"),
+        ("Our sales database is SQLite.", "Our sales database uses Postgres.", "Which database does sales use?"),
+        ("Our database uses PostgreSQL 15.", "Our database uses MySQL 8.0.", "Which database do we use?"),
+    ],
+)
+def test_database_engine_correction_through_chat(monkeypatch, tmp_path, original, change, question):
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        ["/recall on", original, *(["next"] * 8), change, question, *(["next"] * 8), question],
+    )
+    assert sent[9][-1] == change
+    assert original not in sent[10][-1]
+    assert original not in sent[-1][-1] and change in sent[-1][-1]
+
+
+@pytest.mark.parametrize("question", ["Which database uses SQLite", "哪个数据库使用 MySQL", "谁的数据库是 PostgreSQL"])
+def test_database_engine_question_without_punctuation_is_not_a_choice(question):
+    recall = Recall()
+    recall.enabled = True
+    recall.retire(question, {})
+    assert not recall.notes
+    recall.restore({"enabled": True, "notes": [question]})
+    assert not recall.notes
+
+
+def test_restore_keeps_the_latest_engine_and_unrelated_uses():
+    notes = [
+        "Our database uses SQLite.",
+        "My database uses MariaDB.",
+        "Our database uses encryption.",
+        "Our database uses Postgres for testing.",
+        "Our service uses MySQL.",
+        "Our service uses MongoDB.",
+        "Our database is PostgreSQL.",
+    ]
+    recall = Recall()
+    recall.restore({"enabled": True, "notes": notes})
+    assert recall.notes == notes[1:]
+
+
+def test_paused_database_change_forgets_only_the_previous_engine():
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    history.append("订单数据库使用 MySQL。库存数据库使用 SQLite。", "ok")
+    history.append("next", "ok")
+    history.recall.enabled = False
+    history.append("订单数据库使用 PostgreSQL。", "ok")
+    history.recall.enabled = True
+    history.append("next", "ok")
+    assert history.recall.notes == ["库存数据库使用 SQLite。"]
+
+
 def test_correct_multiple_fields_without_losing_an_unrelated_statement():
     history = Conversation(max_turns=2)
     history.recall.enabled = True

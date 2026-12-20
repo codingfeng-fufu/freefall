@@ -29,11 +29,21 @@ QUESTION = re.compile(
 # A transcript may omit the question mark. "预算是多少" asks for a
 # value and must neither invalidate "预算是430元" nor become a saved fact.
 _FIELD_QUESTION = re.compile(
+    r"^(?:哪(?:一?个|些)|谁的|(?:which|whose)\s+).{0,48}(?:数据库|\bdatabase\b)|"
     rf"(?:{_CHANGE}|是|为|在|有|用|：|=)\s*"
     r"(?:谁|多少(?:钱|元)?|几点(?:钟)?|几号|(?:周|星期|礼拜)几|哪(?:里|儿|一?[天个种家款位])?|什么时候)"
-    r"[啊呀呢吗]?[。.!！]*$"
+    r"[啊呀呢吗]?[。.!！]*$",
+    re.I,
 )
-_DATABASE = re.compile(r"数据库|数据存储|后端存储|存储引擎|postgres|mysql|sqlite|mongodb|mariadb|database", re.I)
+_ENGINE = r"(?:postgres(?:ql)?|mysql|sqlite|mongodb|mariadb)"
+_DATABASE = re.compile(rf"数据库|数据存储|后端存储|存储引擎|{_ENGINE}|database", re.I)
+# Only a named database and a standalone engine (optionally versioned)
+# describe a replacement. A service may use several tools at once.
+_DATABASE_CHOICE = re.compile(
+    rf"(.{{0,48}}?(?:数据库|\bdatabase))(?:\s*(?:使用|是)\s*|\s+(?:uses|is)\s+)"
+    rf"{_ENGINE}(?:\s+v?\d+(?:\.\d+)*)?[。.!！]?",
+    re.I,
+)
 _BUDGET = re.compile(r"预算|支出上限|最多能花|\b(?:budget|spending (?:limit|cap))\b", re.I)
 CONCEPTS = (
     re.compile(r"代号|别名|项目名|工程名|取.{0,4}名字|起.{0,4}名字|code.?name", re.I),
@@ -192,7 +202,7 @@ def _field_label(note: str) -> str:
         if not subject.startswith(("my ", "our ", "your ", "their ")):
             subject = f"{owner} {subject}"
         return subject
-    if match := _ASSIGNMENT.match(note):
+    if match := _ASSIGNMENT.match(note) or _DATABASE_CHOICE.fullmatch(note):
         return match[1]
     return ""
 
@@ -355,7 +365,7 @@ class Recall:
                 continue
             if not 4 <= len(note) <= MAX_CHARS or _tentative(note):
                 continue
-            if not (STATEMENT.search(note) or _RESCHEDULE.match(note)):
+            if not (STATEMENT.search(note) or _RESCHEDULE.match(note) or _DATABASE_CHOICE.fullmatch(note)):
                 continue
             if _matches_pin(note, keys):
                 continue

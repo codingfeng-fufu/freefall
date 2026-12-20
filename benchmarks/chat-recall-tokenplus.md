@@ -183,6 +183,21 @@ I also ran [12 English and Chinese location questions](../tests/test_chat_recall
 
 Median warm lookup time across 960 calls per mode and version went from 0.20 to 0.21 ms for keywords and 1.19 to 1.17 ms for BGE. The comparison covers direct location questions on synthetic notes. Other phrasings can still be ambiguous. No hosted answers were scored.
 
+## Database corrections across wording changes
+
+On [`0c038bd`](https://github.com/codingfeng-fufu/freefall/commit/0c038bd8ce2e7bdab392c497179c4d8c5c07e390), “库存数据库使用 MySQL。” followed by “库存数据库改用 SQLite。” could still send MySQL after a restart. The correction now covers a named database followed by a recognized engine, including a version. A separate use such as “Our database uses encryption” stays independent.
+
+I ran eight [English and Chinese database corrections](../tests/test_chat_recall.py) with another database as a control. Each correction ran once while the original was recent and once after eight filler turns. After eight more turns and an encrypted Windows reload, I compared the recall preview with the earlier notes sent to a fake provider. I also checked `/once` and repeated each correction once with recall paused.
+
+| Earlier notes in the request | Keyword before → after | Local BGE before → after |
+|---|---:|---:|
+| Included the old engine | 16/16 → 0/16 | 16/16 → 0/16 |
+| Only the updated engine | 0/16 → 16/16 | 0/16 → 16/16 |
+| Other database still retrieved on its own question | 16/16 → 16/16 | 16/16 → 16/16 |
+| No engine returned after a paused correction | 0/8 → 8/8 | 0/8 → 8/8 |
+
+Median warm lookup time across 320 calls per mode and version went from 0.29 to 0.21 ms for keywords and 1.26 to 1.17 ms for BGE. The revised profiles held one fewer note. These figures measure retrieval on synthetic histories.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).
