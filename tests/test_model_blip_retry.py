@@ -93,6 +93,40 @@ def test_tls_retry_targets_record_failures_and_dropped_streams():
     assert blip_delay(httpx.UnsupportedProtocol("unsupported URL", request=REQ)) is None
 
 
+@pytest.mark.parametrize("wrapper", [httpx.ConnectError, httpx.ReadError])
+@pytest.mark.parametrize("previous_click", [False, True])
+def test_wrapped_certificate_failure_stops_without_replaying_the_turn(wrapper, previous_click):
+    from freefall.server.session import failure_message, failure_note
+
+    # The outer exceptions carry no certificate text. Inspect the cause chain.
+    transport = wrapper("TLS setup failed", request=REQ)
+    transport.__cause__ = ssl.SSLCertVerificationError(1, "certificate verify failed")
+    exc = ProviderError("stream failed")
+    exc.__cause__ = transport
+    replies = ["click 100 200\n"] if previous_click else []
+    result, provider, backend, waits = run(*replies, exc, 'done "unexpected retry"\n')
+
+    assert result.status == "error"
+    assert len(provider.calls) == len(replies) + 1 and waits == []
+    assert _clicks(backend) == len(replies)
+    message = failure_message(result)
+    assert failure_note(result, message) == message
+    assert "certificate" in message.lower() and "try again" not in message.lower()
+    assert ("An action already ran. Check the app" in message) == previous_click
+
+
+def test_http_certificate_marker_and_transient_tls_disconnect():
+    error = httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed", request=REQ)
+    assert blip_delay(error) is None
+    assert "certificate" in next_step(error).lower()
+
+    dropped = httpx.ReadError("stream closed", request=REQ)
+    dropped.__cause__ = ssl.SSLEOFError(8, "unexpected EOF")
+    result, provider, backend, waits = run(dropped, dropped, "click 1 1\n")
+    assert result.status == "error" and _clicks(backend) == 0
+    assert len(provider.calls) == 2 and waits == [1.0]
+
+
 def test_retry_after_is_honoured_up_to_five_seconds():
     assert blip_delay(ProviderError("HTTP 429 from x", status=429, retry_after=3)) == 3
     assert blip_delay(ProviderError("HTTP 429 from x", status=429, retry_after=120)) == 5
@@ -138,7 +172,8 @@ def test_a_refused_key_says_where_to_fix_it():
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
-def test_disconnect_after_a_click_receipt_gives_safe_recovery_advice(dry_run):
+@pytest.mark.parametrize("certificate", [False, True])
+def test_disconnect_after_a_click_receipt_gives_safe_recovery_advice(dry_run, certificate):
     from freefall.server.session import failure_message, failure_note
     from test_brain import make
 
@@ -158,6 +193,8 @@ def test_disconnect_after_a_click_receipt_gives_safe_recovery_advice(dry_run):
             self.calls.append(messages)
             yield "click 100 200\n"
             await asyncio.wait_for(posted.wait(), timeout=2)
+            if certificate:
+                raise httpx.ReadError("connection lost", request=REQ) from ssl.SSLCertVerificationError(1, "invalid")
             raise httpx.ReadError("connection lost", request=REQ)
 
     brain.executor.execute = signal_receipt
@@ -167,8 +204,11 @@ def test_disconnect_after_a_click_receipt_gives_safe_recovery_advice(dry_run):
     message = failure_message(result)
     assert "connection lost" in message
     assert failure_note(result, message) == message
+    if certificate:
+        assert "certificate" in message.lower() and "try again" not in message.lower()
     if dry_run:
-        assert "Check your connection" in message
+        if not certificate:
+            assert "Check your connection" in message
         assert "already" not in message
     else:
         assert _clicks(backend) == 1

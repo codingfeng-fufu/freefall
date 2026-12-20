@@ -43,7 +43,15 @@ from ..commands import (
 from ..decide import base as dq
 from ..decide.base import Decider
 from ..open_links import SCHEME
-from ..providers.base import Message, Provider, ProviderError, blip_delay, next_step, unreadable_reply
+from ..providers.base import (
+    Message,
+    Provider,
+    ProviderError,
+    blip_delay,
+    certificate_failure,
+    next_step,
+    unreadable_reply,
+)
 from ..redact import error_text
 from ..safety.gate import (
     AX_FOCUS_FAILED,
@@ -2468,8 +2476,9 @@ class Brain:
                 result.status, result.error = "error", error_text(exc)
                 if self._model_failed and (step := next_step(exc)):
                     tried = " after one retry" if blip_retried else ""
-                    if self._action_acknowledged and wait is not None:
-                        step = "An action already ran. Check the app before repeating any steps."
+                    if self._action_acknowledged and (wait is not None or certificate_failure(exc)):
+                        warning = "An action already ran. Check the app before repeating any steps."
+                        step = warning if wait is not None else f"{warning} {step}"
                     result.error = f"{step} (the model call failed{tried}: {error_text(exc, limit=200)})"
                 if unreadable and reread:
                     result.error = (
