@@ -153,27 +153,22 @@ I tested six English and Chinese prompts with two independent facts each, both o
 
 No stale value appeared in the late-removal controls. In eight early-removal cases BGE returned the other fact when asked about the removed field. All 48 single-fact controls per mode returned no note after removal. Across 240 warm lookups for the second fact per mode, median latency was 0.27 → 0.20 ms for keywords and 2.69 → 2.66 ms for BGE.
 
-## Offline follow-up: named field guard
+## Offline follow-up: database and budget questions
 
-A question that names a field should not receive a semantically similar note
-from another named field. For example, a budget question must not receive a
-build-tool note, and a database question must not receive a meeting note. The
-guard keeps short notes whose field is implicit eligible, while rejecting an
-explicitly different field.
+The earlier eight-pair check used an intermediate copy of the filter. This rerun uses the committed sources for [`bb694a3`](https://github.com/codingfeng-fufu/freefall/commit/bb694a3ab2d1ad217905ca23a467886ac267ec23) and [`4f4dd8b`](https://github.com/codingfeng-fufu/freefall/commit/4f4dd8b1ff808a27116fee79d924b843eedc6044) and the revised filter. The first filter stopped many cross-field matches but also dropped “We use SQLite.” when asked “Which database do we use?” The revision recognizes database names and spending limits while keeping “Our SQLite budget” out of the database answer.
 
-I ran eight paired English and Chinese-style fixtures against the previous
-head and the working tree. Each pair contained one matching note and one
-unrelated note. The local BGE encoder used the same quantized model as the
-earlier checks.
+I used 16 English and Chinese question and note pairs with a distractor. For each pair I tested the distractor alone, the answer alone and both orders together. After eight filler turns and an encrypted Windows profile reload, I checked `/recall`, `/once` and the earlier notes in the request to a fake provider. Each mode had 64 scored requests. The results measure retrieval on these fixtures. No hosted requests were made for this comparison.
 
-| Retrieval mode | Wrong note before → after | Matching note before → after |
-|---|---:|---:|
-| Keyword | 1/8 → 0/8 | 8/8 → 8/8 |
-| Local BGE hybrid | 0/8 → 0/8 | 8/8 → 8/8 |
+| Mode and source | Correct note when present (48) | Unrelated note when answer absent (16) | Unrelated note with both present (32) |
+|---|---:|---:|---:|
+| Keyword · `bb694a3` | 39 | 4 | 6 |
+| Keyword · `4f4dd8b` | 24 | 1 | 2 |
+| Keyword · revised | 48 | 0 | 0 |
+| Local BGE · `bb694a3` | 48 | 11 | 4 |
+| Local BGE · `4f4dd8b` | 24 | 1 | 0 |
+| Local BGE · revised | 48 | 0 | 0 |
 
-The one keyword false recall was the service-budget question receiving a
-billing-database note. These are prompt-content checks with synthetic facts,
-not answer-accuracy measurements.
+Across 192 warm lookups per mode the revised median was 0.25 ms for keywords and 1.51 ms for BGE. On the separate 18-question Chinese set, keywords retrieved 7/12 expected notes (previously 6/12) and BGE retained 10/12. Neither returned a note on the six unanswered questions. These examples do not cover arbitrary product names. The earlier unpin test still had 4/24 early removals where BGE supplied a meeting location for the ambiguous question “地点是哪里？” No removed value returned.
 
 ## Synthetic history
 

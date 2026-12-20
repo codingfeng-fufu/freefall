@@ -400,6 +400,32 @@ def test_named_subject_keeps_a_note_with_an_implicit_field():
     assert recall.select("Which database does service use?", lambda q, notes: [0.90, 0.90]) == [(1, recall.notes[0])]
 
 
+@pytest.mark.parametrize(
+    ("question", "matching", "other"),
+    [
+        ("Which database do we use?", "We use SQLite.", "Our SQLite budget is 430."),
+        ("Which database do we use?", "We use MongoDB.", "We use Gradle."),
+        ("我们用什么数据库？", "我们选用 PostgreSQL。", "我们使用 Gradle。"),
+        ("What is our budget?", "Our spending limit is 550 dollars.", "Our build tool is Gradle."),
+        ("预算是多少？", "我们最多能花500元。", "我们选用 MySQL。"),
+        ("What is the service budget?", "Our service budget is 120.", "Our service uses SQLite."),
+        ("What is our travel spending limit?", "Our travel budget is 450.", "Our design budget is 900."),
+        ("云服务器最多能花多少钱？", "云服务器预算是800元。", "单台测试机预算是3850元。"),
+    ],
+)
+@pytest.mark.parametrize("tied", [False, True])
+def test_implicit_field_recall_checks_the_subject(monkeypatch, tmp_path, question, matching, other, tied):
+    monkeypatch.setattr("freefall.chat.local_scorer", lambda *_: lambda q, notes: [0.9] * len(notes))
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        ["/recall on", other, *(["next"] * 8), question, matching, *(["next"] * 8), question],
+        *(["--recall-model", str(tmp_path)] if tied else []),
+    )
+    assert sent[9][-1] == question
+    assert matching in sent[-1][-1] and other not in sent[-1][-1]
+
+
 def test_a_question_during_pause_does_not_clear_a_saved_value():
     history = Conversation(max_turns=1)
     history.recall.enabled = True

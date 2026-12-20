@@ -33,11 +33,14 @@ _FIELD_QUESTION = re.compile(
     r"(?:谁|多少(?:钱|元)?|几点(?:钟)?|几号|(?:周|星期|礼拜)几|哪(?:里|儿|一?[天个种家款位])|什么时候)"
     r"[啊呀呢吗]?[。.!！]*$"
 )
+_DATABASE = re.compile(r"数据库|数据存储|后端存储|存储引擎|postgres|mysql|sqlite|mongodb|mariadb|database", re.I)
+_BUDGET = re.compile(r"预算|支出上限|最多能花|\b(?:budget|spending (?:limit|cap))\b", re.I)
 CONCEPTS = (
     re.compile(r"代号|别名|项目名|工程名|取.{0,4}名字|起.{0,4}名字|code.?name", re.I),
     re.compile(r"例会|开会|周会|会议|meeting|standup", re.I),
     re.compile(r"截止|交付|交期|到期|最晚|期限|deadline|due date", re.I),
-    re.compile(r"数据库|数据存储|后端存储|存储引擎|postgres|mysql|sqlite|database", re.I),
+    _DATABASE,
+    _BUDGET,
 )
 
 
@@ -78,10 +81,7 @@ def _terms(text: str) -> set[str]:
 
 # A high score for the shared attribute ("database", "budget") is not
 # evidence that the user asked about the same system or purchase.
-_ATTRIBUTES = (
-    re.compile(r"数据库|\bdatabase\b", re.I),
-    re.compile(r"预算|\bbudget\b", re.I),
-)
+_ATTRIBUTES = (re.compile(r"数据库|\bdatabase\b", re.I), _BUDGET)
 _SUBJECT_LABEL = re.compile(
     r"团队|部门|小组|(?:管理)?系统|服务(?!器|商)|"
     r"\b(?:team|department|group|(?:management\s+)?(?:system|service)s?)\b",
@@ -122,24 +122,15 @@ def _requested_subjects(question: str) -> list[tuple[re.Pattern[str], set[str]]]
 def _matches_subjects(note: str, subjects: list[tuple[re.Pattern[str], set[str]]]) -> bool:
     for attribute, terms in subjects:
         match = attribute.search(note)
-        if not terms:
-            # A field named in the question still needs to be named by the
-            # note. This blocks a high semantic score from an unrelated
-            # field, such as a build tool for a budget question.
-            if match is None:
-                return False
-            continue
         if match is None:
-            # A note that explicitly names another field cannot answer this
-            # question. Keep notes without a field label eligible because
-            # short user statements often say "uses SQLite" without saying
-            # "database".
-            if any(other.search(note) for other in _ATTRIBUTES if other is not attribute):
+            # "Our SQLite budget" is a budget, even though it names a database.
+            # "We use SQLite" can answer a database question without a subject.
+            if _BUDGET.search(note):
                 return False
-            note_terms = _terms(note)
-        else:
-            note_terms = _subject(note, match)
-        if terms.isdisjoint(note_terms):
+            database = _DATABASE.search(note)
+            if (database and attribute is _BUDGET) or (not database and not terms):
+                return False
+        if terms and terms.isdisjoint(_subject(note, match) if match else _terms(note)):
             return False
     return True
 
