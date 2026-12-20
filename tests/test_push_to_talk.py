@@ -39,8 +39,15 @@ def test_only_release_returns_audio_and_always_closes_the_mic(monkeypatch, stop)
     assert closed == [True]
 
 
-@pytest.mark.parametrize("stall", [True, False])
-def test_mic_stall_or_hold_limit_discards_the_clip_and_closes(monkeypatch, stall):
+@pytest.mark.parametrize(
+    "stall, limit, error",
+    [
+        (True, 60, "microphone stopped"),
+        (True, 0.25, "Recording discarded"),  # deadline during a pending read
+        (False, 0.25, "Recording discarded"),  # audio fills the buffer first
+    ],
+)
+def test_mic_stall_or_hold_limit_discards_the_clip_and_closes(monkeypatch, stall, limit, error):
     closed = []
 
     async def chunks(rate):
@@ -53,10 +60,104 @@ def test_mic_stall_or_hold_limit_discards_the_clip_and_closes(monkeypatch, stall
 
     monkeypatch.setattr(ptt, "mic_chunks", chunks)
     monkeypatch.setattr(ptt, "key_down", lambda key: key == 0x77)
-    monkeypatch.setattr(ptt, "MAX_SECONDS", 0.25)
-    with pytest.raises(RuntimeError, match="microphone stopped" if stall else "Recording discarded"):
+    monkeypatch.setattr(ptt, "MAX_SECONDS", limit)
+    with pytest.raises(RuntimeError, match=error):
         asyncio.run(ptt.record())
     assert closed == [True]
+
+
+@pytest.mark.parametrize("seconds", [59, 60, 61])
+def test_slow_mic_is_limited_by_elapsed_time_even_on_release(monkeypatch, seconds):
+    # One 30 ms chunk per second never trips the two-second stall timeout.
+    elapsed = 0
+    chunk = bytes(ptt.RATE * 2 * 30 // 1000)
+    closed = []
+
+    async def chunks(rate):
+        nonlocal elapsed
+        try:
+            while elapsed < seconds:
+                elapsed += 1
+                await asyncio.sleep(0)
+                yield chunk, rate
+        finally:
+            closed.append(True)
+
+    async def run():
+        monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: 100 + elapsed)
+        return await ptt.record()
+
+    monkeypatch.setattr(ptt, "key_down", lambda key: key == 0x77 and elapsed < seconds)
+    monkeypatch.setattr(ptt, "mic_chunks", chunks)
+    if seconds < 60:
+        assert asyncio.run(run()) == chunk * seconds
+    else:
+        with pytest.raises(RuntimeError, match="Recording discarded"):
+            asyncio.run(run())
+        assert elapsed == 60
+    assert closed == [True]
+
+
+@pytest.mark.parametrize("event", ["f8", "keyboard", "mouse", "escape", "double-escape"])
+def test_live_talk_key_with_input_monitor(monkeypatch, tmp_path, event):
+    from freefall.act.interrupt import ESC_KEYCODE, UserInputMonitor
+    from freefall.act.quartz import DryRunBackend
+    from freefall.brain import RunResult
+
+    from test_voice_local import _fake_capture
+
+    _fake_capture(monkeypatch)
+    monkeypatch.setattr("freefall.act.backend.make_input_backend", lambda live: DryRunBackend())
+    monkeypatch.setattr("freefall.tasks.TaskStore", Mock())
+    monkeypatch.setattr("freefall.telemetry.Telemetry", Mock())
+    held = {0x77}
+    stt = audio.FakeSTT("read")
+    monitors = []
+
+    def start(monitor):
+        monitors.append(monitor)
+        monitor.handle("key_down", 0x77, tagged=False)
+        return monitor
+
+    async def chunks(rate):
+        monitor = monitors[0]
+        monitor.handle("key_down", 0x77, tagged=False)  # F8 auto-repeat
+        if event == "keyboard":
+            monitor.handle("key_down", 0x41, tagged=False)
+        elif event == "mouse":
+            monitor.handle("mouse_down", None, tagged=False)
+        elif event in ("escape", "double-escape"):
+            # A short press can be over before the next microphone read.
+            monitor.handle("key_down", ESC_KEYCODE, tagged=False, now=10.0)
+            if event == "double-escape":
+                monitor.handle("key_down", ESC_KEYCODE, tagged=False, now=10.3)
+        held.clear()
+        yield SPEECH, rate
+
+    async def run(brain, task):
+        await asyncio.sleep(0)
+        expected = int(event in ("keyboard", "mouse"))
+        assert brain.takeovers == expected
+        assert brain.interrupted.is_set() == bool(expected)
+        # After recording, F8 is ordinary user input again.
+        monitors[0].handle("key_down", 0x77, tagged=False)
+        await asyncio.sleep(0)
+        assert brain.takeovers == expected + 1
+        return RunResult(status="done")
+
+    monkeypatch.setattr(UserInputMonitor, "start", start)
+    monkeypatch.setattr(UserInputMonitor, "stop", lambda self: None)
+    monkeypatch.setattr(ptt, "key_down", held.__contains__)
+    monkeypatch.setattr(ptt, "mic_chunks", chunks)
+    monkeypatch.setattr(audio, "make_stt", lambda *args: stt)
+    monkeypatch.setattr("freefall.brain.Brain.run", run)
+    args = cli.build_parser().parse_args(["run", "--live", "--push-to-talk", "--voice"])
+    cfg = Config(provider="fake:demo", decider="fake", stt="fake:read", data_dir=str(tmp_path), runs_dir=str(tmp_path))
+    code = asyncio.run(cli._run_async(args, cfg))
+    cancelled = event in ("escape", "double-escape")
+    assert code == (1 if cancelled else 0)
+    assert stt.calls == (0 if cancelled else 1)
+    assert monitors[0].killswitch.stopped == (event == "double-escape")
 
 
 def test_escape_before_f8_does_not_open_mic(monkeypatch):
