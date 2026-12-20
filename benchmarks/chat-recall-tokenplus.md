@@ -139,6 +139,20 @@ I checked [field collisions](../tests/test_chat_recall.py) with 12 English and C
 
 In 24 additional controls per mode, only the replaced fact existed. The follow-up after unpinning included no earlier note in every case. With the distinct note retained, median warm lookup across 120 calls took 0.21 ms for keywords and 1.81 ms for BGE. The baseline had no notes left to search. The original 18 Chinese queries returned the same notes as before.
 
+## Offline follow-up: removing a pin before a message leaves recent history
+
+On [`4170ab8`](https://github.com/codingfeng-fufu/freefall/commit/4170ab849ffb439dbe89ae869f64bf70123791b3), pinning Friday over a Monday meeting and removing the pin before the eight-turn window rolled over let Monday return as a new long-term note. The fix keeps the original exchange in recent history and excludes just the matching statement from later extraction.
+
+I tested six English and Chinese prompts with two independent facts each, both orders of pinning and stating the facts, and both `/unpin` and `/purge` of the pinned value. That gave 24 early-removal cases per mode. Another 24 removed the pin after the original exchange left recent history. I checked previews, one-off controls and requests to a fake provider after reloading encrypted Windows profiles.
+
+| Early removal, cases out of 24 | Keyword before → after | Local BGE before → after |
+|---|---:|---:|
+| Old value reappeared in saved notes | 24 → 0 | 24 → 0 |
+| Old value reached a follow-up about the removed field | 20 → 0 | 24 → 0 |
+| The second fact remained retrievable | 24 → 24 | 24 → 24 |
+
+No stale value appeared in the late-removal controls. In eight early-removal cases BGE returned the other fact when asked about the removed field. All 48 single-fact controls per mode returned no note after removal. Across 240 warm lookups for the second fact per mode, median latency was 0.27 → 0.20 ms for keywords and 2.69 → 2.66 ms for BGE.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).

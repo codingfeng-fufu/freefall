@@ -211,7 +211,7 @@ Review the destination before entering the API key at the hidden prompt. Freefal
 
 Use `/new Travel` to start a topic, `/topics` to list them and `/switch 1` to return. Each of up to 12 topics has its own history. `/rename Title` changes the current title and `/close` discards that topic. By default all topics expire on exit.
 
-Pin a short fact for the current topic with `/remember project = Cedar`. The pin survives the eight-exchange window. Reuse its name to update it, list pins with `/pins`, or remove one with `/unpin project`. Up to 12 pins (240 characters each) accompany normal questions as quoted user data. Removing a pin keeps past replies. `/clear` removes both pins and exchanges. Pins follow the lifetime of the topic.
+Pin a short fact for the current topic with `/remember project = Cedar`. The pin survives the eight-exchange window. Reuse its name to update it, list pins with `/pins`, or remove one with `/unpin project`. Up to 12 pins (240 characters each) accompany normal questions as quoted user data. Removing a pin keeps recent exchanges in the conversation. When they leave the window, statements that matched the removed pin stay out of long-term recall. Other facts in the same message remain eligible. `/clear` removes both pins and exchanges. Pins follow the lifetime of the topic.
 
 On Windows, `freefall chat --memory work` saves all topics in a local profile under `data_dir/chat`, encrypted for the Windows account. Use the same name, provider, model and endpoint to resume it. `/once question` bypasses the profile for that request. If another window changes the profile, use `/reload` to read it before continuing. A write conflict discards the local change. Repeat the question if its reply could not be saved.
 

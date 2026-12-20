@@ -881,3 +881,46 @@ def test_pin_with_empty_normalized_name_does_not_suppress_every_note():
     history.append("我们的项目代号是桔梗。", "ok")
     history.append("next", "ok")
     assert history.recall.notes == ["我们的项目代号是桔梗。"]
+
+
+@pytest.mark.parametrize("remove", ["/unpin meeting", "/purge Friday"])
+@pytest.mark.parametrize("pin_first", [True, False])
+def test_unpin_before_eviction_does_not_revive_a_replaced_fact(monkeypatch, tmp_path, remove, pin_first):
+    statement = "Our meeting is Monday. Our database is Redis."
+    pin = "/remember meeting=Friday"
+    turns = [pin, statement] if pin_first else [statement, pin]
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        [
+            "/recall on",
+            *turns,
+            remove,
+            *(["next"] * 8),
+            "When is our meeting?",
+            "Which database do we use?",
+            "Our meeting is Thursday.",
+            *(["next"] * 8),
+            "When is our meeting?",
+        ],
+    )
+    assert sent[1][0] == statement  # Unpin keeps the transcript.
+    assert sent[9][-1] == "When is our meeting?"
+    assert "Redis" in sent[10][-1]
+    assert "Thursday" in sent[-1][-1]
+
+
+def test_unpin_during_pause_undo_and_bulk_retirement_preserve_other_sentences():
+    history = Conversation(max_chars=130)
+    history.recall.enabled = True
+    history.append("预算是1000元。设计团队预算是430元。", "ok")
+    history.append("Our meeting is Monday. Our build tool is Gradle.", "ok")
+    history.recall.enabled = False
+    for name in ("预算", "meeting"):
+        history.pins.put(name, "temporary")
+    history.purge("temporary")
+    history.append("next", "ok")
+    history.undo()
+    history.recall.enabled = True
+    history.append("x" * 125, "ok")
+    assert history.recall.notes == ["设计团队预算是430元。", "Our build tool is Gradle."]

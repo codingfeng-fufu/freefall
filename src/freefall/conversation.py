@@ -7,7 +7,7 @@ from collections import deque
 
 from freefall.providers import Message
 
-from .recall import Recall, assigned_fields
+from .recall import Recall, RecallFlag, assigned_fields, exclude_pin, restore_flag
 
 
 class Pins:
@@ -56,7 +56,7 @@ class Conversation:
         self.recall = Recall()
         self.apps: dict[str, Conversation] = {}
         self.active_app = ""
-        self._turns: deque[tuple[str, str, bool]] = deque(maxlen=max_turns)
+        self._turns: deque[tuple[str, str, RecallFlag]] = deque(maxlen=max_turns)
         self._max_chars = max_chars
         self._max_turns = max_turns
         self._limit = max_turns
@@ -77,23 +77,20 @@ class Conversation:
         return tuple((question, answer) for question, answer, _ in self._turns)
 
     @property
-    def recall_allowed(self) -> tuple[bool, ...]:
+    def recall_allowed(self) -> tuple[RecallFlag, ...]:
         return tuple(allowed for _, _, allowed in self._turns)
 
-    def restore_recall(self, data: dict, allowed: list[bool] | None) -> None:
+    def restore_recall(self, data: dict, allowed: list[bool | list[bool]] | None) -> None:
         self.recall.restore(data)
         self.recall.supersede(*self.pins.items)
         # Older profiles lack per-turn consent. Keep their history, without mining it later.
         if allowed is None:
             allowed = [False] * len(self._turns)
-        if (
-            not isinstance(allowed, list)
-            or len(allowed) != len(self._turns)
-            or any(type(v) is not bool for v in allowed)
-        ):
+        if not isinstance(allowed, list) or len(allowed) != len(self._turns):
             raise ValueError("Invalid recall flags")
         self._turns = deque(
-            ((q, a, flag) for (q, a), flag in zip(self.turns, allowed, strict=True)), maxlen=self._max_turns
+            ((q, a, restore_flag(q, flag)) for (q, a), flag in zip(self.turns, allowed, strict=True)),
+            maxlen=self._max_turns,
         )
         for question, _ in self.turns:
             self.recall.forget_field(question)
@@ -151,9 +148,17 @@ class Conversation:
                 # Several pairs can leave together under the character limit.
                 # A paused correction still supersedes any earlier retired value.
                 self.recall.forget_field(prompt)
-                if allowed:
-                    self.recall.retire(prompt, self.pins.items, newer=fields)
+                self.recall.retire(prompt, self.pins.items, newer=fields, allowed=allowed)
         self.recall.forget_field(question)
+
+    def unpin(self, name: str) -> None:
+        self.pins.remove(name)
+        # A pinned field may still be in the rolling window. Don't mine
+        # that old value when the exchange leaves the window later.
+        self._turns = deque(
+            ((q, a, exclude_pin(q, allowed, name)) for q, a, allowed in self._turns),
+            maxlen=self._max_turns,
+        )
 
     def purge(self, term: str) -> int:
         """Remove matching whole pairs, pins and the title; never split an exchange."""
@@ -170,7 +175,7 @@ class Conversation:
         self._turns.extend(kept)
         for name, value in list(self.pins.items.items()):
             if needle in name.casefold() or needle in value.casefold():
-                self.pins.remove(name)
+                self.unpin(name)
                 removed += 1
         if needle in self.title.casefold():
             self.title = ""

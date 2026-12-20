@@ -176,7 +176,7 @@ def _command(
         removed = history.purge(argument)
         write(f"Removed {removed} matching records.\n")
     elif command == "/unpin":
-        history.pins.remove(argument)
+        history.unpin(argument)
         write("Pin removed. Previous exchanges remain in /history.\n")
     elif command == "/pins":
         _display_pins(history)

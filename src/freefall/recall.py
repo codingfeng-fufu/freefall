@@ -221,7 +221,39 @@ _ENGLISH_BOUNDARY = re.compile(
 def _sentences(prompt: str):
     for sentence in re.split(r"(?<=[。！？!?；;])|\n", prompt):
         for part in _ENGLISH_BOUNDARY.split(sentence):
-            yield " ".join(part.split())
+            if part.strip():
+                yield " ".join(part.split())
+
+
+# Most turns have a single flag. Removing a pin can exclude just one
+# sentence from a turn without editing what the user sees in /history.
+RecallFlag = bool | tuple[bool, ...]
+
+
+def restore_flag(prompt: str, value: object) -> RecallFlag:
+    if type(value) is bool:
+        return value
+    if (
+        not isinstance(value, list)
+        or any(type(flag) is not bool for flag in value)
+        or len(value) != sum(1 for _ in _sentences(prompt))
+    ):
+        raise ValueError("Invalid sentence recall flags")
+    return tuple(value)
+
+
+def exclude_pin(prompt: str, allowed: RecallFlag, name: str) -> RecallFlag:
+    key = _normalize(name)
+    if not allowed or not key:
+        return allowed
+    keys = {key}
+    flags = tuple(
+        (not isinstance(allowed, tuple) or allowed[i]) and not _matches_pin(sentence, keys)
+        for i, sentence in enumerate(_sentences(prompt))
+    )
+    if all(flags):
+        return True
+    return flags if any(flags) else False
 
 
 def assigned_fields(prompt: str) -> set[str]:
@@ -269,11 +301,15 @@ class Recall:
         if self.notes and (fields := assigned_fields(prompt)):
             self.notes = [n for n in self.notes if field_name(n) not in fields]
 
-    def retire(self, prompt: str, pins: dict[str, str], *, newer: set[str] | None = None) -> None:
-        if not self.enabled or prompt.lstrip().startswith("/") or _private(prompt):
+    def retire(
+        self, prompt: str, pins: dict[str, str], *, newer: set[str] | None = None, allowed: RecallFlag = True
+    ) -> None:
+        if not allowed or not self.enabled or prompt.lstrip().startswith("/") or _private(prompt):
             return
         keys = {_normalize(name) for name in pins} - {""}
-        for note in _sentences(prompt):
+        for i, note in enumerate(_sentences(prompt)):
+            if isinstance(allowed, tuple) and not allowed[i]:
+                continue
             if not 4 <= len(note) <= MAX_CHARS or _tentative(note):
                 continue
             if not (STATEMENT.search(note) or _RESCHEDULE.match(note)):

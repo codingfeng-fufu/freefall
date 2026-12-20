@@ -251,3 +251,60 @@ def test_profile_rejects_inconsistent_recall_flags(tmp_path, bad):
     profile.store.save(data)
     with pytest.raises(Damaged):
         profile.load()
+
+
+def test_unpin_does_not_revive_an_old_value_after_profile_reload(tmp_path, monkeypatch):
+    monkeypatch.setenv("FREEFALL_DATA_DIR", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    provider = FakeProvider(script=["ok"] * 20)
+    monkeypatch.setattr("freefall.providers.get_provider", lambda *a, **kw: provider)
+
+    def chat(lines):
+        monkeypatch.setattr("sys.stdin", StringIO("\n".join(lines) + "\n"))
+        assert cli.main(["chat", "--memory", "test", "--provider", "fake:demo"]) == 0
+
+    chat(["/recall on", "Our meeting is Monday. Our database is Redis.", "/remember meeting=Friday"])
+    chat(["/unpin meeting"])
+    chat([*(["next"] * 8), "When is our meeting?", "Which database do we use?"])
+    assert provider.calls[-2]["messages"][-1].content == "When is our meeting?"
+    assert "Redis" in provider.calls[-1]["messages"][-1].content
+
+
+@pytest.mark.parametrize("bad", [[True], [True, 1], [False, True, True], [False, "true"]])
+def test_profile_rejects_bad_sentence_flags(tmp_path, bad):
+    profile = Profile(Config(provider="fake:demo", data_dir=str(tmp_path)), "partial")
+    topics = profile.load()
+    topics.current.append("Our meeting is Monday. Our database is Redis.", "ok")
+    profile.save(topics)
+    data = profile.store.load()
+    data["topics"][0]["recall_allowed"] = [bad]
+    profile.store.save(data)
+    with pytest.raises(Damaged):
+        profile.load()
+
+
+def test_unpin_after_loading_v3_preserves_other_sentences_across_two_removals(tmp_path):
+    profile = Profile(Config(provider="fake:demo", data_dir=str(tmp_path)), "upgrade")
+    profile.load()
+    prompt = "Our meeting is Monday. Our database is Redis. Our budget is 430."
+    row = {
+        "id": 1,
+        "title": "",
+        "limit": 8,
+        "turns": [[prompt, "ok"]],
+        "pins": {"budget": "700", "meeting": "Friday"},
+        "recall": {"enabled": True, "notes": []},
+        "recall_allowed": [True],
+    }
+    profile.store.save({"version": 3, "topics": [row], "active": 1})
+    topics = profile.load()
+    topics.current.unpin("meeting")
+    profile.save(topics)
+    topics = profile.load()
+    topics.current.unpin("budget")
+    profile.save(topics)
+    restored = profile.load().current
+    assert restored.turns == ((prompt, "ok"),)
+    for _ in range(8):
+        restored.append("next", "ok")
+    assert restored.recall.notes == ["Our database is Redis."]

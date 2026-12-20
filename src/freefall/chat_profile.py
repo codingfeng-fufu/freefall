@@ -24,7 +24,7 @@ class Profile:
         if data is None:
             return Topics()
         try:
-            if data["version"] not in (1, 2, 3) or type(data["version"]) is not int:
+            if data["version"] not in (1, 2, 3, 4) or type(data["version"]) is not int:
                 raise ValueError("Unsupported version")
             rows = data["topics"]
             if not isinstance(rows, list) or not 1 <= len(rows) <= Topics.MAX_TOPICS:
@@ -79,7 +79,7 @@ class Profile:
             }
             for number, topic in topics.by_id.items()
         ]
-        self.store.save({"version": 3, "active": topics.active, "next_id": topics.next_id, "topics": rows})
+        self.store.save({"version": 4, "active": topics.active, "next_id": topics.next_id, "topics": rows})
 
 
 class GuidePreferences:
