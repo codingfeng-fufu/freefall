@@ -153,6 +153,28 @@ I tested six English and Chinese prompts with two independent facts each, both o
 
 No stale value appeared in the late-removal controls. In eight early-removal cases BGE returned the other fact when asked about the removed field. All 48 single-fact controls per mode returned no note after removal. Across 240 warm lookups for the second fact per mode, median latency was 0.27 → 0.20 ms for keywords and 2.69 → 2.66 ms for BGE.
 
+## Offline follow-up: named field guard
+
+A question that names a field should not receive a semantically similar note
+from another named field. For example, a budget question must not receive a
+build-tool note, and a database question must not receive a meeting note. The
+guard keeps short notes whose field is implicit eligible, while rejecting an
+explicitly different field.
+
+I ran eight paired English and Chinese-style fixtures against the previous
+head and the working tree. Each pair contained one matching note and one
+unrelated note. The local BGE encoder used the same quantized model as the
+earlier checks.
+
+| Retrieval mode | Wrong note before → after | Matching note before → after |
+|---|---:|---:|
+| Keyword | 1/8 → 0/8 | 8/8 → 8/8 |
+| Local BGE hybrid | 0/8 → 0/8 | 8/8 → 8/8 |
+
+The one keyword false recall was the service-budget question receiving a
+billing-database note. These are prompt-content checks with synthetic facts,
+not answer-accuracy measurements.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).

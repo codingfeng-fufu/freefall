@@ -114,15 +114,32 @@ def _subject(text: str, attribute: re.Match[str]) -> set[str]:
 def _requested_subjects(question: str) -> list[tuple[re.Pattern[str], set[str]]]:
     subjects = []
     for attribute in _ATTRIBUTES:
-        if (match := attribute.search(question)) and (terms := _subject(question, match)):
-            subjects.append((attribute, terms))
+        if match := attribute.search(question):
+            subjects.append((attribute, _subject(question, match)))
     return subjects
 
 
 def _matches_subjects(note: str, subjects: list[tuple[re.Pattern[str], set[str]]]) -> bool:
     for attribute, terms in subjects:
         match = attribute.search(note)
-        if terms.isdisjoint(_subject(note, match) if match else _terms(note)):
+        if not terms:
+            # A field named in the question still needs to be named by the
+            # note. This blocks a high semantic score from an unrelated
+            # field, such as a build tool for a budget question.
+            if match is None:
+                return False
+            continue
+        if match is None:
+            # A note that explicitly names another field cannot answer this
+            # question. Keep notes without a field label eligible because
+            # short user statements often say "uses SQLite" without saying
+            # "database".
+            if any(other.search(note) for other in _ATTRIBUTES if other is not attribute):
+                return False
+            note_terms = _terms(note)
+        else:
+            note_terms = _subject(note, match)
+        if terms.isdisjoint(note_terms):
             return False
     return True
 

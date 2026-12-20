@@ -357,6 +357,49 @@ def test_rejecting_a_different_database_cannot_promote_an_unrelated_note():
     assert recall.select("库存系统使用什么数据库？", lambda q, notes: [0.88, 0.50, 0.76]) == [(3, recall.notes[2])]
 
 
+@pytest.mark.parametrize(
+    ("question", "matching", "other"),
+    [
+        (
+            "What is the service budget?",
+            "Our service budget is 120.",
+            "Our billing service database is Postgres.",
+        ),
+        (
+            "Which database does service use?",
+            "Our service database is SQLite.",
+            "Our service budget is 120.",
+        ),
+    ],
+)
+def test_subject_filter_rejects_a_different_named_attribute(question, matching, other):
+    recall = Recall()
+    recall.enabled = True
+    recall.notes = [other, matching]
+    assert recall.select(question, lambda q, notes: [0.90, 0.90]) == [(2, matching)]
+
+
+@pytest.mark.parametrize(
+    ("question", "matching", "other"),
+    [
+        ("What is the budget?", "Our budget is 430.", "Our build tool is Gradle."),
+        ("Which database do we use?", "Our database is SQLite.", "Our meeting is Monday."),
+    ],
+)
+def test_a_named_field_rejects_an_unrelated_semantic_neighbor(question, matching, other):
+    recall = Recall()
+    recall.enabled = True
+    recall.notes = [other, matching]
+    assert recall.select(question, lambda q, notes: [0.90, 0.90]) == [(2, matching)]
+
+
+def test_named_subject_keeps_a_note_with_an_implicit_field():
+    recall = Recall()
+    recall.enabled = True
+    recall.notes = ["Our service uses SQLite.", "Our travel budget is 230."]
+    assert recall.select("Which database does service use?", lambda q, notes: [0.90, 0.90]) == [(1, recall.notes[0])]
+
+
 def test_a_question_during_pause_does_not_clear_a_saved_value():
     history = Conversation(max_turns=1)
     history.recall.enabled = True
