@@ -78,6 +78,15 @@ class Bridge:
         return reader, writer, token
 
     async def call(self, op, **args):
+        # Poll the session that started the task, even if it finished between
+        # the list and status calls. Other IDs can still belong to the app.
+        task_read = op in ("tasks", "task_status")
+        busy = self.local is not None and self.local.turn_busy()
+        if op == "tasks" and busy:
+            return await self.local.call(op)
+        if op == "task_status" and self.local and self.local.tasks.get(args["id"]) is not None:
+            return await self.local.call(op, **args)
+
         path = socket_path(int(os.getenv("FREEFALL_PORT", "8765")))
         conn = None
         if sys.platform == "win32":
@@ -104,6 +113,10 @@ class Bridge:
             if "error" in response:
                 raise ValueError(response["error"])
             if "value" in response:
+                # A local run can start or finish while awaiting the app.
+                # A task read must neither cancel it nor lose its final status.
+                if task_read and (busy or (self.local and self.local.turn_busy())):
+                    return response["value"]
                 await self.close()
                 return response["value"]
         if not self.local:
@@ -165,7 +178,8 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
 
     @m.tool()
     async def freefall_tasks() -> list[dict]:
-        """List this session's active, queued, done and stopped tasks. Each has `outcome`:
+        """List this session's active, queued, done and stopped tasks. While a local dry run
+        is busy, list its session even if the app connects. Each has `outcome`:
         "needs_input" (done on a question for the user: bring it back to them), "completed",
         "stopped", or null while active or queued."""
         return await bridge.call("tasks")
