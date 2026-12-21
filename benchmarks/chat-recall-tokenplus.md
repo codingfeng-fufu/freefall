@@ -198,6 +198,21 @@ I ran eight [English and Chinese database corrections](../tests/test_chat_recall
 
 Median warm lookup time across 320 calls per mode and version went from 0.29 to 0.21 ms for keywords and 1.26 to 1.17 ms for BGE. The revised profiles held one fewer note. These figures measure retrieval on synthetic histories.
 
+## Corrections with a lead-in
+
+On [`21d5db7`](https://github.com/codingfeng-fufu/freefall/commit/21d5db7dfcf1c420d9384c9d57a52b2f5dce579a), “更正：设计团队预算改为870元。” left the earlier 430 yuan budget available. Likewise, “Actually, we moved the meeting to Friday.” could leave Monday as the only meeting note. Recall now identifies the field after the introductory phrase and keeps the user's wording for display.
+
+I replayed [eight English and Chinese corrections](../tests/test_chat_recall.py) with an independent fact in each profile. I corrected the fact either while it was recent or after eight filler exchanges, then added eight more exchanges and reloaded the encrypted Windows profile. I compared the recall preview with the notes sent to a fake provider, checked `/once` and repeated each correction once with recall paused.
+
+| Earlier notes sent after reload | Keyword before → after | Local BGE before → after |
+|---|---:|---:|
+| Included the outdated note | 16/16 → 0/16 | 16/16 → 0/16 |
+| Only the corrected note | 0/16 → 16/16 | 0/16 → 16/16 |
+| Independent fact on its own question | 16/16 → 16/16 | 16/16 → 16/16 |
+| No note after correcting during a pause | 0/8 → 8/8 | 0/8 → 8/8 |
+
+Across 320 warm lookups per mode and version, the median went from 0.32 to 0.25 ms for keywords and 1.31 to 1.21 ms for BGE. The comparison covers these specific phrases and synthetic profiles. It measures the context supplied to the model.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).

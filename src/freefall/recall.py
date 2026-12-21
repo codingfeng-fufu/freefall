@@ -176,6 +176,9 @@ def _normalize(text: str) -> str:
     return re.sub(r"[\s的，。:：=]", "", text.casefold())
 
 
+# Keep the original wording for display. Strip a punctuated lead-in when
+# identifying the field so "更正：预算..." replaces the budget.
+_CORRECTION = re.compile(r"^(?:更正(?:一下)?|不对|correction|actually)\s*[:：,，]\s*", re.I)
 _TENTATIVE = re.compile(
     r"^(?:如果|假如|假设|要是|能否|是否|要不要|请问|请帮我|帮我|请将|请把|"
     r"(?:if|suppose|should|would|could|can|is|did|do|does|has|have|please)\b)|"
@@ -193,7 +196,7 @@ def _tentative(note: str) -> bool:
 
 def _field_label(note: str) -> str:
     """Match a named field conservatively, without guessing from the value."""
-    note = note.strip().rstrip("。.!！")
+    note = _CORRECTION.sub("", note.strip()).rstrip("。.!！")
     if _tentative(note):
         return ""
     if moved := _RESCHEDULE.match(note):
@@ -257,7 +260,7 @@ def _matches_pin(note: str, keys: set[str]) -> bool:
     if not keys:
         return False
     label = _field_label(note)
-    if not label and (match := _USES.match(note)):
+    if not label and (match := _USES.match(_CORRECTION.sub("", note))):
         label = match[1]
     return _normalize(label) in keys or _normalize(_PIN_PREFIX.sub("", label)) in keys
 
@@ -332,8 +335,9 @@ class Recall:
         # keeping the newest per field, so changing one leaves the other intact.
         statements = [part for note in notes for part in _ENGLISH_BOUNDARY.split(note)]
         for note in reversed(statements):
-            # Older profiles could retain an unpunctuated question as a note.
-            if _FIELD_QUESTION.search(note):
+            # Earlier versions could store questions or a proposal after "Actually,".
+            statement = _CORRECTION.sub("", note)
+            if _FIELD_QUESTION.search(note) or (statement != note and _tentative(statement)):
                 continue
             key = field_name(note)
             if key and key in seen:
@@ -363,9 +367,12 @@ class Recall:
         for i, note in enumerate(_sentences(prompt)):
             if isinstance(allowed, tuple) and not allowed[i]:
                 continue
-            if not 4 <= len(note) <= MAX_CHARS or _tentative(note):
+            statement = _CORRECTION.sub("", note)
+            if not 4 <= len(note) <= MAX_CHARS or _tentative(statement):
                 continue
-            if not (STATEMENT.search(note) or _RESCHEDULE.match(note) or _DATABASE_CHOICE.fullmatch(note)):
+            if not (
+                STATEMENT.search(statement) or _RESCHEDULE.match(statement) or _DATABASE_CHOICE.fullmatch(statement)
+            ):
                 continue
             if _matches_pin(note, keys):
                 continue
@@ -390,9 +397,10 @@ class Recall:
         for index, (note, cosine) in enumerate(zip(self.notes, similarities, strict=True), 1):
             if replacing and field_name(note) in replacing:
                 continue
-            if owner and _note_owner(note) not in (None, owner):
+            statement = _CORRECTION.sub("", note)
+            if owner and _note_owner(statement) not in (None, owner):
                 continue
-            if _private(note) or not _matches_subjects(note, subjects):
+            if _private(note) or not _matches_subjects(statement, subjects):
                 continue
             if location is not None and not _matches_location(note, location):
                 continue

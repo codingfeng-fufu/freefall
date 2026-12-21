@@ -622,6 +622,75 @@ def test_paused_database_change_forgets_only_the_previous_engine():
     assert history.recall.notes == ["库存数据库使用 SQLite。"]
 
 
+@pytest.mark.parametrize(
+    ("original", "correction", "question"),
+    [
+        ("设计团队预算是430元。", "更正：设计团队预算改为870元。", "设计团队预算是多少？"),
+        ("库存数据库使用 MySQL。", "更正一下，库存数据库改用 SQLite。", "库存数据库用什么？"),
+        ("我们的项目代号是青松。", "不对，项目代号改为海棠。", "项目代号是什么？"),
+        ("办公地点定在苏州。", "更正：办公地点改到杭州。", "办公地点在哪里？"),
+        ("Our meeting is Monday.", "Actually, we moved the meeting to Friday.", "When is our meeting?"),
+        (
+            "Our inventory database is SQLite.",
+            "Correction: our inventory database uses PostgreSQL.",
+            "Which database does inventory use?",
+        ),
+        ("My travel budget is 430.", "Actually, my travel budget is 600.", "What is my travel budget?"),
+        (
+            "Our meeting location is Lisbon.",
+            "Correction: our meeting location is Rome.",
+            "What is our meeting location?",
+        ),
+    ],
+)
+def test_correction_prefix_is_not_part_of_the_field(monkeypatch, tmp_path, original, correction, question):
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        ["/recall on", original, *(["next"] * 8), correction, question, *(["next"] * 8), question],
+    )
+    assert sent[9][-1] == correction
+    assert original not in str(sent[10])
+    assert original not in str(sent[-1]) and correction in sent[-1][-1]
+
+
+def test_prefixed_correction_respects_pause_and_keeps_other_fields():
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    history.append("产品例会定在周一。财务例会定在周二。", "ok")
+    history.append("next", "ok")
+    history.recall.enabled = False
+    history.append("更正一下：产品例会改到周五。", "ok")
+    history.recall.enabled = True
+    history.append("next", "ok")
+    assert history.recall.notes == ["财务例会定在周二。"]
+
+
+def test_restore_keeps_independent_prefixed_corrections_and_ignores_proposals():
+    notes = [
+        "设计团队预算是430元。",
+        "更正：设计团队预算改为870元。",
+        "更正：库存数据库改用 SQLite。",
+        "Actually, if our meeting is Friday, let me know.",
+    ]
+    recall = Recall()
+    recall.restore({"enabled": True, "notes": notes})
+    assert recall.notes == notes[1:3]
+    recall.retire("更正：如果设计团队预算改为900元。", {})
+    recall.supersede("库存数据库")
+    assert recall.notes == [notes[1]]
+
+
+def test_prefixed_corrections_preserve_short_service_ids_and_respect_pins():
+    recall = Recall()
+    recall.enabled = True
+    recall.retire("Correction: our service B database is SQLite.", {})
+    recall.retire("Correction: our service A database is MySQL.", {})
+    assert recall.select("Which database does service B use?") == [(1, recall.notes[0])]
+    recall.retire("Actually, our build uses Gradle.", {"build": "Maven"})
+    assert len(recall.notes) == 2
+
+
 def test_correct_multiple_fields_without_losing_an_unrelated_statement():
     history = Conversation(max_turns=2)
     history.recall.enabled = True
