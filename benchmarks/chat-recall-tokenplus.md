@@ -213,6 +213,20 @@ I replayed [eight English and Chinese corrections](../tests/test_chat_recall.py)
 
 Across 320 warm lookups per mode and version, the median went from 0.32 to 0.25 ms for keywords and 1.31 to 1.21 ms for BGE. The comparison covers these specific phrases and synthetic profiles. It measures the context supplied to the model.
 
+## Short project IDs after a profile reload
+
+On [`6c405c1`](https://github.com/codingfeng-fufu/freefall/commit/6c405c1cf904918fc905465affb381f8b82ac6ad), asking for project B's budget could send project A's budget even after deleting B's value. Removing the word “project” left a single character that the tokenizer discarded.
+
+I ran the [ten English and Chinese budget and database cases](../tests/test_chat_recall.py) with the requested fact alone, the other project's fact alone, and both in each order. After eight filler exchanges I reopened the encrypted profile on Windows and compared `/recall` with the actual messages sent to an offline fake provider. The preview agreed with the outgoing notes in every case.
+
+| Per mode, 40 requests | Keyword before → after | Local BGE before → after |
+|---|---:|---:|
+| Included the other project's fact | 30/40 → 0/40 | 22/40 → 0/40 |
+| Included the requested fact when available | 30/30 → 30/30 | 30/30 → 30/30 |
+| Sent no notes when the requested fact was absent | 0/10 → 10/10 | 0/10 → 10/10 |
+
+After `/purge 720` and reload, a question about B sent neither B's deleted value nor A's remaining value. Separate checks for another topic, app, model, `/once` and paused recall also sent no earlier notes. Across 320 warm lookups per mode and version the median was 0.25 → 0.24 ms for keywords and 1.33 → 1.33 ms for local BGE.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).

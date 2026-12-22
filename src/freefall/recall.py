@@ -112,6 +112,12 @@ def _subject(text: str, attribute: re.Match[str]) -> set[str]:
     if suffix:
         prefix = suffix[1]
     subject = _FILLER.sub(" ", prefix)
+    # "project" and 项目 are filler. Keep a one-character project ID
+    # before tokenization drops it, but leave 本项目 and "a project" generic.
+    if "项目" in prefix or re.search(r"\bproject\s+\w\b", prefix, re.I):
+        name = subject.strip(" ,，")
+        if len(name) == 1 and name.isalnum() and name not in "本该此这那":
+            return {name.casefold()}
     # Remove shared labels before forming bigrams, or 订单管理系统 and
     # 库存管理系统 match on 管理. Keep bare labels and short IDs such as B.
     if _SUBJECT_LABEL.search(subject):

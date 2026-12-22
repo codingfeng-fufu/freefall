@@ -17,7 +17,7 @@ from freefall.providers import _http
         {"api_key": "private-fixture"},
         {"type": "other"},
         {"base_url": "http://example.test/v1"},
-        {"base_url": "https://user:private-fixture@example.test/v1"},
+        {"base_url": "https://user:private-fixture@example.org/v1"},
         {"base_url": "https://example.test/v1?key=private-fixture"},
         {"base_url": "https://example.test/v1#private-fixture"},
         {"base_url": "https://example.test:99999/v1"},

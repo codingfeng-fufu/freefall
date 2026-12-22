@@ -426,6 +426,69 @@ def test_implicit_field_recall_checks_the_subject(monkeypatch, tmp_path, questio
     assert matching in sent[-1][-1] and other not in sent[-1][-1]
 
 
+@pytest.mark.parametrize(
+    ("other", "matching", "question"),
+    [
+        ("A项目预算是410元。", "B项目预算是720元。", "B项目的预算是多少？"),
+        ("项目甲预算是520元。", "项目乙预算是840元。", "项目乙的预算是多少？"),
+        ("项目1预算是430元。", "项目2预算是640元。", "项目2预算是多少？"),
+        ("甲项目数据库选用 SQLite。", "乙项目数据库选用 MySQL。", "乙项目用什么数据库？"),
+        ("项目A数据库使用 MySQL。", "项目B数据库使用 SQLite。", "项目B使用哪个数据库？"),
+        ("项目3数据库是 SQLite。", "项目4数据库是 MySQL。", "项目4使用什么数据库？"),
+        ("Our project A budget is 410.", "Our project B budget is 720.", "What is the budget for project B?"),
+        ("Our project 1 budget is 410.", "Our project 2 budget is 720.", "What is the project 2 budget?"),
+        ("Our project A database is MySQL.", "Our project B database is SQLite.", "Which database does project B use?"),
+        ("Our project 3 database is SQLite.", "Our project 4 database is MySQL.", "Which database does project 4 use?"),
+    ],
+)
+def test_short_project_ids_survive_subject_matching(monkeypatch, tmp_path, other, matching, question):
+    monkeypatch.setattr("freefall.chat.local_scorer", lambda *_: lambda q, notes: [0.9] * len(notes))
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        ["/recall on", other, *(["next"] * 8), question, matching, *(["next"] * 8), question],
+        "--recall-model",
+        str(tmp_path),
+    )
+    assert sent[9][-1] == question
+    assert matching in sent[-1][-1] and other not in sent[-1][-1]
+
+
+@pytest.mark.parametrize(
+    ("statement", "question"),
+    [
+        ("我们的预算是310元。", "本项目的预算是多少？"),
+        ("我们的预算是310元。", "项目预算是多少？"),
+        ("Our budget is 310.", "What is the budget for a project?"),
+        ("B项目预算是310元。", "请问，B项目预算是多少？"),
+    ],
+)
+def test_project_questions_keep_generic_budgets_and_punctuated_ids(statement, question):
+    recall = Recall()
+    recall.enabled = True
+    recall.retire(statement, {})
+    assert recall.select(question) == [(1, statement)]
+
+
+def test_purging_one_project_budget_never_substitutes_a_different_project(monkeypatch, tmp_path):
+    question = "B项目的预算是多少？"
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        [
+            "/recall on",
+            "A项目预算是410元。",
+            "B项目预算是720元。",
+            *(["next"] * 8),
+            "/purge 720",
+            question,
+            "A项目的预算是多少？",
+        ],
+    )
+    assert sent[-2][-1] == question
+    assert "410元" in sent[-1][-1]
+
+
 def test_a_question_during_pause_does_not_clear_a_saved_value():
     history = Conversation(max_turns=1)
     history.recall.enabled = True
