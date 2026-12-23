@@ -36,6 +36,12 @@ def _apply_key_envs(cfg: Config, pairs: list[str] | None) -> None:
 
 
 def _config_from_args(args) -> Config:
+    if getattr(args, "push_to_talk", False):
+        if sys.platform != "win32":
+            raise ConfigError("--push-to-talk requires Windows")
+        if args.voice_file is not None or args.text is not None:
+            raise ConfigError("--push-to-talk cannot be combined with --voice-file or --text")
+        args.voice = True
     overrides = {
         "provider": getattr(args, "provider", None),
         "decider": getattr(args, "decider", None),
@@ -1069,14 +1075,6 @@ async def _voice_start(args, cfg: Config, decider, brain, out, *, talk_active: E
 
 
 def cmd_run(args) -> int:
-    if getattr(args, "push_to_talk", False):
-        if sys.platform != "win32":
-            print("--push-to-talk requires Windows", file=sys.stderr)
-            return 2
-        if args.voice_file or args.text is not None:
-            print("--push-to-talk cannot be combined with --voice-file or --text", file=sys.stderr)
-            return 2
-        args.voice = True
     cfg = _config_from_args(args)
     if args.voice or args.voice_file:
         from .audio import local_speech

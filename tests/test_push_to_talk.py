@@ -200,7 +200,7 @@ def test_windows_flag_selects_voice_and_defaults_to_dry_run(monkeypatch):
     assert request.voice and request.push_to_talk and cfg.dry_run
 
 
-@pytest.mark.parametrize("other", [["--text", "hi"], ["--voice-file", "input.wav"]])
+@pytest.mark.parametrize("other", [["--text", "hi"], ["--voice-file", "input.wav"], ["--voice-file", ""]])
 def test_conflicting_inputs_stop_before_session_setup(monkeypatch, other):
     monkeypatch.setattr(cli.sys, "platform", "win32")
     start = AsyncMock()
