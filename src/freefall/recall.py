@@ -306,11 +306,21 @@ def restore_flag(prompt: str, value: object) -> RecallFlag:
 
 def exclude_pin(prompt: str, allowed: RecallFlag, name: str) -> RecallFlag:
     key = _normalize(name)
-    if not allowed or not key:
+    if not key:
         return allowed
     keys = {key}
+    return _exclude_sentences(prompt, allowed, lambda sentence: _matches_pin(sentence, keys))
+
+
+def exclude_fields(prompt: str, allowed: RecallFlag, fields: set[str]) -> RecallFlag:
+    return _exclude_sentences(prompt, allowed, lambda sentence: field_name(sentence) in fields)
+
+
+def _exclude_sentences(prompt: str, allowed: RecallFlag, matches: Callable[[str], bool]) -> RecallFlag:
+    if not allowed:
+        return False
     flags = tuple(
-        (not isinstance(allowed, tuple) or allowed[i]) and not _matches_pin(sentence, keys)
+        (not isinstance(allowed, tuple) or allowed[i]) and not matches(sentence)
         for i, sentence in enumerate(_sentences(prompt))
     )
     if all(flags):
@@ -412,6 +422,10 @@ class Recall:
                 continue
             common = words & _terms(note)
             shared = location is not None or any(p.search(note) for p in concepts)
+            # After a purge, a high cosine alone can put a database note
+            # in the place of a missing meeting date.
+            if concepts and not shared and not common and any(p.search(note) for p in CONCEPTS):
+                continue
             overlap = len(common) / max(1, len(words))
             literal = len(question) >= 3 and question.casefold() in note.casefold()
             score = cosine + min(0.10, overlap * 0.2) + (0.23 if shared else 0)

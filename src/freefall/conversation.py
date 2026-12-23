@@ -7,7 +7,7 @@ from collections import deque
 
 from freefall.providers import Message
 
-from .recall import Recall, RecallFlag, assigned_fields, exclude_pin, restore_flag
+from .recall import Recall, RecallFlag, assigned_fields, exclude_fields, exclude_pin, restore_flag
 
 
 class Pins:
@@ -165,14 +165,19 @@ class Conversation:
         needle = term.strip().casefold()
         if not needle:
             raise ValueError("Supply a nonempty search term.")
-        kept = [
-            (q, a, allowed)
-            for q, a, allowed in self._turns
-            if needle not in q.casefold() and needle not in a.casefold()
-        ]
+        # Once a correction disappears it can no longer block an older value
+        # at eviction. Mark only earlier statements about the same field.
+        purged_fields: set[str] = set()
+        kept: deque[tuple[str, str, RecallFlag]] = deque(maxlen=self._max_turns)
+        for q, a, allowed in reversed(self._turns):
+            if needle in q.casefold() or needle in a.casefold():
+                purged_fields.update(assigned_fields(q))
+                continue
+            if purged_fields:
+                allowed = exclude_fields(q, allowed, purged_fields)
+            kept.appendleft((q, a, allowed))
         removed = len(self._turns) - len(kept)
-        self._turns.clear()
-        self._turns.extend(kept)
+        self._turns = kept
         for name, value in list(self.pins.items.items()):
             if needle in name.casefold() or needle in value.casefold():
                 self.unpin(name)

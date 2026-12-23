@@ -221,6 +221,23 @@ def test_profile_reload_does_not_resurrect_corrected_notes(tmp_path, before_resu
     assert not reopened.recall.notes
 
 
+def test_purge_keeps_sentence_exclusions_after_reload(tmp_path):
+    profile = Profile(Config(provider="fake:demo", data_dir=str(tmp_path)), "purged")
+    topics = profile.load()
+    topic = topics.current
+    topic.recall.enabled = True
+    topic.append("Our meeting is Monday. Our budget is 310. Our database is SQLite.", "ok")
+    topic.pins.put("budget", "500")
+    topic.unpin("budget")
+    topic.append("Actually, we rescheduled the meeting to Friday.", "ok")
+    assert topic.purge("Friday") == 1
+    profile.save(topics)
+    restored = profile.load().current
+    for _ in range(8):
+        restored.append("next", "ok")
+    assert restored.recall.notes == ["Our database is SQLite."]
+
+
 def test_v2_profile_cannot_relearn_paused_prompts_or_revive_contradicted_notes(tmp_path):
     profile = Profile(Config(provider="fake:demo", data_dir=str(tmp_path)), "migrated")
     profile.load()

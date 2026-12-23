@@ -227,6 +227,21 @@ I ran the [ten English and Chinese budget and database cases](../tests/test_chat
 
 After `/purge 720` and reload, a question about B sent neither B's deleted value nor A's remaining value. Separate checks for another topic, app, model, `/once` and paused recall also sent no earlier notes. Across 320 warm lookups per mode and version the median was 0.25 → 0.24 ms for keywords and 1.33 → 1.33 ms for local BGE.
 
+## Purging a correction while both values are recent
+
+On [`0fbe0db`](https://github.com/codingfeng-fufu/freefall/commit/0fbe0dbe3f8781b3050e2f73d878c104947169cb), entering “Our meeting is Monday”, moving it to Friday and then running `/purge Friday` could bring Monday back as a long-term note. The correction disappeared while Monday was still eligible for extraction.
+
+I ran ten English and Chinese cases with synthetic dates, budgets, project names, places and database choices. Each started with a second, independent fact in the same message. I corrected the first fact with recall either on or paused, reopened the encrypted Windows profile, purged the replacement, resumed recall, added eight filler exchanges and reopened the profile. I compared the preview and the messages sent to an offline fake provider.
+
+| Per mode | Keyword before → after | Local BGE before → after |
+|---|---:|---:|
+| Old value sent after purging a recent correction | 20/20 → 0/20 | 20/20 → 0/20 |
+| No note sent for the purged field | 0/20 → 20/20 | 0/20 → 20/20 |
+| Independent fact retrieved on its own question | 20/20 → 20/20 | 20/20 → 20/20 |
+| Updated value retrieved when kept | 10/10 → 10/10 | 10/10 → 10/10 |
+
+I also purged the replacement after the original fact had left the recent window. BGE sent an unrelated database note for one meeting query on the old build. Both modes left all ten requests empty after the fix. Across 320 warm two-note lookups per mode and version, median retrieval time was 0.28 → 0.29 ms for keywords and 1.66 → 1.63 ms for local BGE. These timings exclude profile I/O.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).

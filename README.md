@@ -229,7 +229,7 @@ Use `/app Mail` to open an isolated app conversation inside the topic. `/remembe
 
 With Windows profile `work`, topic 1 and the same configured provider, `freefall serve --guide-memory work 1 Mail` makes Mail preferences available to user-started private Guide requests targeting Mail. This option requires a loopback server and enabled app notes. Guide reads the matching preferences again before each request. Other chat messages and earlier notes stay in chat.
 
-`/purge text` immediately removes matching pins, titles and whole question/answer pairs in the active topic. Matching uses case-insensitive substrings. `/clear` resets that topic's pins and exchanges.
+`/purge text` immediately removes matching pins, titles and whole question/answer pairs in the active topic. Matching uses case-insensitive substrings. If you purge a correction, an older value for that field can still appear in recent history. When the old exchange leaves the window, recall skips that value and keeps unrelated facts eligible. `/clear` resets that topic's pins and exchanges.
 
 Use `/context` to preview the exchanges the next question will send. `/context 2` limits follow-ups to the last two pairs in this topic. `/once question` sends just that question and leaves history untouched. Use `/history` to see retained exchanges, `/undo` to remove the last pair, `/clear` to start over, and `/exit` to quit. Start a literal slash with `//`. Failed, empty and incomplete replies stay out of the next request.
 

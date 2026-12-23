@@ -193,6 +193,75 @@ def test_correction_while_paused_invalidates_old_value_without_learning_new_one(
     assert "Postgres" in sent[-1][-1]
 
 
+@pytest.mark.parametrize("paused", [False, True])
+@pytest.mark.parametrize(
+    ("first", "change", "removed", "question"),
+    [
+        ("Our meeting is Monday.", "We moved the meeting to Friday.", "Friday", "When is our meeting?"),
+        ("设计团队预算是560元。", "设计团队预算调整为830元。", "830", "设计团队预算是多少？"),
+        ("订单数据库使用 MySQL。", "订单数据库改用 PostgreSQL。", "PostgreSQL", "订单数据库用什么？"),
+    ],
+)
+def test_purging_a_correction_does_not_relearn_the_old_value(
+    monkeypatch, tmp_path, paused, first, change, removed, question
+):
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        [
+            "/recall on",
+            first,
+            *(["/recall off"] if paused else []),
+            change,
+            "/purge " + removed,
+            "/recall on",
+            *(["next"] * 8),
+            question,
+        ],
+    )
+    assert first in sent[2]  # The earlier exchange is still in recent history.
+    assert sent[-1][-1] == question
+
+
+def test_semantic_recall_after_purge_keeps_other_fields_out_of_the_reply(monkeypatch, tmp_path):
+    monkeypatch.setattr("freefall.chat.local_scorer", lambda *_: lambda q, notes: [0.9] * len(notes))
+    question = "When is our meeting?"
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        [
+            "/recall on",
+            "Our meeting is Monday. Our inventory database is SQLite.",
+            "We moved the meeting to Friday.",
+            "/purge Friday",
+            *(["next"] * 8),
+            question,
+            "Which database does inventory use?",
+            "Our standup is Thursday.",
+            *(["next"] * 8),
+            question,
+        ],
+        "--recall-model",
+        str(tmp_path),
+    )
+    assert sent[10][-1] == question
+    assert "SQLite" in sent[11][-1]
+    assert "Thursday" in sent[-1][-1]
+
+
+def test_purging_an_answer_excludes_only_older_assignments_to_the_same_field():
+    topic = Conversation(max_turns=4)
+    topic.recall.enabled = True
+    topic.append("Our budget is 100. My budget is 200.", "ok")
+    topic.append("Our budget is 300.", "correction accepted")
+    topic.append("Our budget is 400.", "ok")
+    assert topic.purge("accepted") == 1
+    assert topic.recall_allowed == ((False, True), True)
+    for _ in range(4):
+        topic.append("next", "ok")
+    assert topic.recall.notes == ["My budget is 200.", "Our budget is 400."]
+
+
 def test_paused_prompts_cannot_be_mined_later_even_after_purge_or_undo():
     history = Conversation(max_turns=3)
     history.append("Our launch is July.", "ok")
