@@ -237,12 +237,23 @@ def installed(spec: str) -> bool:
     )
 
 
-def _download_client() -> httpx.Client:
-    # A broken proxy or CA file can prevent even constructing the client.
-    try:
-        return httpx.Client(follow_redirects=True, timeout=httpx.Timeout(30.0))
-    except (OSError, ValueError, ImportError, httpx.InvalidURL) as exc:
-        raise LocalSpeechError("Cannot start the download. Check your proxy and certificate settings.") from exc
+class _DownloadClient:
+    """Share one client across all files and retries, opening it only on the first request."""
+
+    def __init__(self) -> None:
+        self.client: httpx.Client | None = None
+
+    def stream(self, method: str, url: str):
+        if self.client is None:
+            try:
+                self.client = httpx.Client(follow_redirects=True, timeout=httpx.Timeout(30.0))
+            except (OSError, ValueError, ImportError, httpx.InvalidURL) as exc:
+                raise LocalSpeechError("Cannot start the download. Check your proxy and certificate settings.") from exc
+        return self.client.stream(method, url)
+
+    def close(self) -> None:
+        if self.client is not None:
+            self.client.close()
 
 
 def install(
@@ -262,10 +273,10 @@ def install(
         raise LocalSpeechError(f"Cannot create the speech model folder: {exc.strerror or exc}") from exc
     total = sum(size for _, size, _ in model.files.values())
     done = 0
-    client = http
+    client = http if http is not None else _DownloadClient()
     try:
-        # Every file needs the same search paths, even if copies is a one-shot iterator.
-        roots = other_copies() if copies is None else list(copies)
+        if copies is not None:
+            copies = tuple(copies)  # Reuse a one-shot iterator for each file.
         for name, (remote, size, sha) in model.files.items():
             target = folder / name
 
@@ -295,12 +306,10 @@ def install(
                     while chunk := f.read(CHUNK):
                         yield chunk
 
-            sources = [target, *(d / model.folder / remote for d in roots)]
+            sources = [target, *(d / model.folder / remote for d in (other_copies() if copies is None else copies))]
             try:
                 ok = any(p.is_file() and p.stat().st_size == size and save(read(p)) for p in sources)
                 if not ok:
-                    if client is None:
-                        client = _download_client()
                     with client.stream(
                         "GET", f"https://huggingface.co/{model.repo}/resolve/{model.revision}/{remote}"
                     ) as resp:
@@ -316,7 +325,7 @@ def install(
     except OSError as exc:
         raise LocalSpeechError(f"Cannot save the speech model: {exc.strerror or exc}") from exc
     finally:
-        if http is None and client is not None:
+        if http is None:
             client.close()
     return folder
 

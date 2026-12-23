@@ -136,6 +136,15 @@ def test_download_client_is_shared_and_only_closed_by_its_owner(files, monkeypat
     create.assert_called_once()
 
 
+def test_install_closes_its_download_client_on_failure(files, monkeypatch):
+    client = web({})
+    monkeypatch.setattr(httpx, "Client", Mock(return_value=client))
+    with pytest.raises(local_speech.LocalSpeechError):
+        local_speech.install(SPEC)
+    assert client.is_closed
+    assert not local_speech.installed(SPEC)
+
+
 def test_speech_model_command(files, monkeypatch, capsys):
     monkeypatch.setattr(local_speech, "python_supported", lambda: True)
     monkeypatch.setattr(local_speech, "runtime_available", lambda: True)
