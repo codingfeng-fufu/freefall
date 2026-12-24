@@ -7,6 +7,7 @@ from pathlib import Path
 from .chat_store import ChatStore, Damaged
 from .config import Config, split_spec
 from .conversation import Conversation, Topics
+from .recall import needs_split_flags
 
 
 class Profile:
@@ -24,7 +25,7 @@ class Profile:
         if data is None:
             return Topics()
         try:
-            if data["version"] not in (1, 2, 3, 4) or type(data["version"]) is not int:
+            if data["version"] not in (1, 2, 3, 4, 5) or type(data["version"]) is not int:
                 raise ValueError("Unsupported version")
             rows = data["topics"]
             if not isinstance(rows, list) or not 1 <= len(rows) <= Topics.MAX_TOPICS:
@@ -48,7 +49,7 @@ class Profile:
                     topic.append(*pair)
                 if len(topic.turns) != len(turns):
                     raise ValueError("Invalid history")
-                topic.restore_recall(row.get("recall", {}), row.get("recall_allowed"))
+                topic.restore_recall(row.get("recall", {}), row.get("recall_allowed"), legacy=data["version"] < 5)
                 apps = row.get("app_preferences", {})
                 if not isinstance(apps, dict):
                     raise ValueError("Invalid app preferences")
@@ -79,7 +80,14 @@ class Profile:
             }
             for number, topic in topics.by_id.items()
         ]
-        self.store.save({"version": 4, "active": topics.active, "next_id": topics.next_id, "topics": rows})
+        split_flags = any(
+            needs_split_flags(question, flag)
+            for topic in topics.by_id.values()
+            for (question, _), flag in zip(topic.turns, topic.recall_allowed, strict=True)
+        )
+        self.store.save(
+            {"version": 5 if split_flags else 4, "active": topics.active, "next_id": topics.next_id, "topics": rows}
+        )
 
 
 class GuidePreferences:

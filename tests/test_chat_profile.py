@@ -300,6 +300,52 @@ def test_profile_rejects_bad_sentence_flags(tmp_path, bad):
         profile.load()
 
 
+@pytest.mark.parametrize("keep", [True, False])
+def test_v4_flag_covers_both_parts_of_a_correction_after_reload(tmp_path, keep):
+    profile = Profile(Config(provider="fake:demo", data_dir=str(tmp_path)), "older")
+    profile.load()
+    text = "Our budget is 430. Actually, our budget is 820. Our database is SQLite."
+    row = {
+        "id": 1,
+        "title": "",
+        "limit": 8,
+        "turns": [[text, "ok"]],
+        "pins": {},
+        "recall": {"enabled": True, "notes": []},
+        "recall_allowed": [[keep, not keep]],
+    }
+    profile.store.save({"version": 4, "topics": [row], "active": 1})
+    topics = profile.load()
+    assert topics.current.recall_allowed == ((keep, keep, not keep),)
+    profile.save(topics)
+    assert profile.store.load()["version"] == 5
+    restored = profile.load().current
+    for _ in range(8):
+        restored.append("next", "ok")
+    assert restored.recall.notes == ["Actually, our budget is 820." if keep else "Our database is SQLite."]
+
+
+def test_split_flags_only_change_the_format_when_the_old_reader_would_miscount(tmp_path):
+    profile = Profile(Config(provider="fake:demo", data_dir=str(tmp_path)), "correction")
+    topics = profile.load()
+    topic = topics.current
+    topic.recall.enabled = True
+    topic.append("Our meeting is Monday. Correction: our budget is 820.", "ok")
+    profile.save(topics)
+    assert profile.store.load()["version"] == 4
+    topic.pins.put("budget", "900")
+    topic.unpin("budget")
+    profile.save(topics)
+    assert profile.store.load()["version"] == 5
+    restored = profile.load()
+    assert restored.current.recall_allowed == ((True, False),)
+    for _ in range(8):
+        restored.current.append("next", "ok")
+    profile.save(restored)
+    assert profile.store.load()["version"] == 4
+    assert profile.load().current.recall.notes == ["Our meeting is Monday."]
+
+
 def test_unpin_after_loading_v3_preserves_other_sentences_across_two_removals(tmp_path):
     profile = Profile(Config(provider="fake:demo", data_dir=str(tmp_path)), "upgrade")
     profile.load()

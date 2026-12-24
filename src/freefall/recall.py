@@ -184,7 +184,8 @@ def _normalize(text: str) -> str:
 
 # Keep the original wording for display. Strip a punctuated lead-in when
 # identifying the field so "更正：预算..." replaces the budget.
-_CORRECTION = re.compile(r"^(?:更正(?:一下)?|不对|correction|actually)\s*[:：,，]\s*", re.I)
+_CORRECTION_PREFIX = r"(?:更正(?:一下)?|不对|correction|actually)\s*[:：,，]"
+_CORRECTION = re.compile(rf"^{_CORRECTION_PREFIX}\s*", re.I)
 _TENTATIVE = re.compile(
     r"^(?:如果|假如|假设|要是|能否|是否|要不要|请问|请帮我|帮我|请将|请把|"
     r"(?:if|suppose|should|would|could|can|is|did|do|does|has|have|please)\b)|"
@@ -273,18 +274,24 @@ def _matches_pin(note: str, keys: set[str]) -> bool:
 
 # Split English periods only before a new statement or question. Keep
 # decimals, versions and abbreviations such as "Dr. Li" and "e.g. the" intact.
+_PERIOD_SPACE = r"(?<=\.)(?<!\be\.g\.)(?<!\bi\.e\.)[ \t]+"
 _ENGLISH_BOUNDARY = re.compile(
-    r"(?<=\.)(?<!\be\.g\.)(?<!\bi\.e\.)[ \t]+"
-    r"(?=(?:our|my|the|we|i|what|which|when|where|how|why|is|do|does|can|should|could|would)[ \t])",
+    _PERIOD_SPACE + r"(?=(?:our|my|the|we|i|what|which|when|where|how|why|is|do|does|can|should|could|would)[ \t])",
     re.I,
 )
+_BEFORE_CORRECTION = re.compile(rf"{_PERIOD_SPACE}(?={_CORRECTION_PREFIX})", re.I)
 
 
-def _sentences(prompt: str):
+def _v4_sentences(prompt: str):
     for sentence in re.split(r"(?<=[。！？!?；;])|\n", prompt):
         for part in _ENGLISH_BOUNDARY.split(sentence):
             if part.strip():
                 yield " ".join(part.split())
+
+
+def _sentences(prompt: str):
+    for part in _v4_sentences(prompt):
+        yield from _BEFORE_CORRECTION.split(part)
 
 
 # Most turns have a single flag. Removing a pin can exclude just one
@@ -292,14 +299,22 @@ def _sentences(prompt: str):
 RecallFlag = bool | tuple[bool, ...]
 
 
-def restore_flag(prompt: str, value: object) -> RecallFlag:
+def needs_split_flags(prompt: str, flag: RecallFlag) -> bool:
+    """Only a per-sentence mask spanning a new boundary needs the newer profile format."""
+    return isinstance(flag, tuple) and len(flag) != sum(1 for _ in _v4_sentences(prompt))
+
+
+def restore_flag(prompt: str, value: object, *, legacy: bool = False) -> RecallFlag:
     if type(value) is bool:
         return value
-    if (
-        not isinstance(value, list)
-        or any(type(flag) is not bool for flag in value)
-        or len(value) != sum(1 for _ in _sentences(prompt))
-    ):
+    if not isinstance(value, list) or any(type(flag) is not bool for flag in value):
+        raise ValueError("Invalid sentence recall flags")
+    if legacy:
+        # One stored decision applied to the entire old sentence, including
+        # any correction now split from it. Keep exclusions on every part.
+        pairs = zip(_v4_sentences(prompt), value, strict=True)
+        return tuple(flag for part, flag in pairs for _ in _BEFORE_CORRECTION.split(part))
+    if len(value) != sum(1 for _ in _sentences(prompt)):
         raise ValueError("Invalid sentence recall flags")
     return tuple(value)
 
@@ -349,7 +364,7 @@ class Recall:
         kept = []
         # Older profiles could store two facts in one note. Split before
         # keeping the newest per field, so changing one leaves the other intact.
-        statements = [part for note in notes for part in _ENGLISH_BOUNDARY.split(note)]
+        statements = [part for note in notes for part in _sentences(note)]
         for note in reversed(statements):
             # Earlier versions could store questions or a proposal after "Actually,".
             statement = _CORRECTION.sub("", note)

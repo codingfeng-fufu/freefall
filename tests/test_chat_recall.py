@@ -905,6 +905,102 @@ def test_two_english_facts_survive_independent_correction(monkeypatch, tmp_path,
     assert "MariaDB" in sent[-1][-1] and "Postgres" not in str(sent[-1])
 
 
+@pytest.mark.parametrize(
+    ("original", "change", "question", "other", "other_question"),
+    [
+        (
+            "Our meeting is Monday.",
+            "Actually, we rescheduled the meeting to Friday.",
+            "When is our meeting?",
+            "Our inventory database is SQLite.",
+            "Which database does inventory use?",
+        ),
+        (
+            "Our billing database is SQLite.",
+            "Correction: our billing database uses PostgreSQL.",
+            "Which database does billing use?",
+            "Our team budget is 720.",
+            "What is the team budget?",
+        ),
+        (
+            "My travel budget is 350.",
+            "Actually, my travel budget is 590.",
+            "What is my travel budget?",
+            "Our office location is Lisbon.",
+            "What is our office location?",
+        ),
+        (
+            "Our office location is London.",
+            "Correction: our office location is Rome.",
+            "What is our office location?",
+            "Our design budget is 480.",
+            "What is our design budget?",
+        ),
+        (
+            "Our project A budget is 220.",
+            "Correction: our project A budget is 450.",
+            "What is the budget for project A?",
+            "Our project B database is MySQL.",
+            "Which database does project B use?",
+        ),
+        (
+            "设计团队预算是560元。",
+            "更正：设计团队预算改为830元。",
+            "设计团队预算是多少？",
+            "Our database is SQLite.",
+            "Which database do we use?",
+        ),
+        (
+            "库存数据库使用 MySQL。",
+            "更正一下，库存数据库改用 SQLite。",
+            "库存数据库使用什么数据库？",
+            "Our budget is 320.",
+            "What is our budget?",
+        ),
+        (
+            "我们的办公地点定在南京。",
+            "不对，办公地点改到杭州。",
+            "办公地点在哪里？",
+            "Our database is MySQL.",
+            "Which database do we use?",
+        ),
+    ],
+)
+def test_correction_after_a_period_replaces_only_its_field(
+    monkeypatch, tmp_path, original, change, question, other, other_question
+):
+    sent = chat(
+        monkeypatch,
+        tmp_path,
+        ["/recall on", original, *(["next"] * 8), f"{other} {change}", *(["next"] * 8), question, other_question],
+    )
+    assert original not in str(sent[9])
+    assert change in sent[-2][-1] and original not in sent[-2][-1] and other not in sent[-2][-1]
+    assert other in sent[-1][-1] and change not in sent[-1][-1]
+
+
+def test_correction_in_one_turn_reconciles_on_retirement_and_restore():
+    text = "Our budget is 12.50. Correction: our budget is 15.75."
+    recall = Recall()
+    recall.enabled = True
+    recall.retire(text, {})
+    assert recall.notes == ["Correction: our budget is 15.75."]
+    recall.restore({"enabled": True, "notes": [text]})
+    assert recall.notes == ["Correction: our budget is 15.75."]
+
+
+def test_paused_correction_after_a_period_forgets_without_learning_the_new_value():
+    history = Conversation(max_turns=1)
+    history.recall.enabled = True
+    history.append("Our meeting is Monday.", "ok")
+    history.append("next", "ok")
+    history.recall.enabled = False
+    history.append("Our database is SQLite. Actually, we moved the meeting to Friday.", "ok")
+    history.recall.enabled = True
+    history.append("next", "ok")
+    assert history.recall.notes == []
+
+
 def test_two_sentences_can_update_a_field_without_saving_a_question():
     history = Conversation(max_turns=1)
     history.recall.enabled = True

@@ -80,7 +80,7 @@ class Conversation:
     def recall_allowed(self) -> tuple[RecallFlag, ...]:
         return tuple(allowed for _, _, allowed in self._turns)
 
-    def restore_recall(self, data: dict, allowed: list[bool | list[bool]] | None) -> None:
+    def restore_recall(self, data: dict, allowed: list[bool | list[bool]] | None, *, legacy: bool = False) -> None:
         self.recall.restore(data)
         self.recall.supersede(*self.pins.items)
         # Older profiles lack per-turn consent. Keep their history, without mining it later.
@@ -89,7 +89,7 @@ class Conversation:
         if not isinstance(allowed, list) or len(allowed) != len(self._turns):
             raise ValueError("Invalid recall flags")
         self._turns = deque(
-            ((q, a, restore_flag(q, flag)) for (q, a), flag in zip(self.turns, allowed, strict=True)),
+            ((q, a, restore_flag(q, flag, legacy=legacy)) for (q, a), flag in zip(self.turns, allowed, strict=True)),
             maxlen=self._max_turns,
         )
         for question, _ in self.turns:

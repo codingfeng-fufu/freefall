@@ -242,6 +242,21 @@ I ran ten English and Chinese cases with synthetic dates, budgets, project names
 
 I also purged the replacement after the original fact had left the recent window. BGE sent an unrelated database note for one meeting query on the old build. Both modes left all ten requests empty after the fix. Across 320 warm two-note lookups per mode and version, median retrieval time was 0.28 → 0.29 ms for keywords and 1.66 → 1.63 ms for local BGE. These timings exclude profile I/O.
 
+## A correction in the second sentence
+
+On [`d82abde`](https://github.com/codingfeng-fufu/freefall/commit/d82abde7337ddd4394ba570dcf3e0f068a945886), “Our inventory database is SQLite. Actually, we rescheduled the meeting to Friday.” could leave Monday in memory and attach the new date to a database lookup. The period before “Actually,” now separates the correction from the first fact.
+
+I replayed [eight synthetic cases](../tests/test_chat_recall.py) in English and mixed English and Chinese. I put the correction after the original statement or after a separate fact once the original had left the recent window. After eight more exchanges I reopened the encrypted Windows profile, checked `/recall` and inspected the actual messages sent to a fake provider. The preview matched the outgoing notes throughout.
+
+| Per mode | Keyword before → after | Local BGE before → after |
+|---|---:|---:|
+| Included the obsolete value | 13/16 → 0/16 | 13/16 → 0/16 |
+| Returned only the corrected statement | 3/16 → 16/16 | 3/16 → 16/16 |
+| Returned the separate fact alone on its own question | 8/16 → 16/16 | 8/16 → 16/16 |
+| Returned no note after a paused correction | 0/8 → 8/8 | 0/8 → 8/8 |
+
+All eight `/once` controls per mode kept the original value. Separate checks for a different topic, app, model, paused lookup, one-off lookup and deletion sent no earlier notes. I alternated the two builds over 320 warm lookups per mode and build with two notes each. Median lookup time went from 0.263 to 0.247 ms with keywords and from 1.778 to 1.791 ms with local BGE. These offline timings exclude profile I/O and model responses.
+
 ## Synthetic history
 
 The following statements were entered in order. The assistant response for every seeded turn was `收到。` (acknowledged).
