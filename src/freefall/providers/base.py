@@ -101,14 +101,6 @@ def _chain(exc: BaseException):
         e = e.__cause__ or e.__context__
 
 
-def _status(e: BaseException) -> int | None:
-    status = getattr(e, "status", None) if isinstance(e, ProviderError) else None
-    if status is None and isinstance(e, ProviderError):
-        m = _HTTP_STATUS.search(str(e))  # adapters that raise "HTTP 503 from host: ..."
-        status = int(m.group(1)) if m else None
-    return status
-
-
 def certificate_failure(exc: BaseException) -> bool:
     """Check the whole chain before treating an HTTP wrapper as transient."""
     import ssl
@@ -124,6 +116,14 @@ def certificate_failure(exc: BaseException) -> bool:
         if isinstance(e, (ssl.SSLError, httpx.TransportError)) and "[SSL: CERTIFICATE_VERIFY_FAILED]" in str(e):
             return True
     return False
+
+
+def _status(e: BaseException) -> int | None:
+    status = getattr(e, "status", None) if isinstance(e, ProviderError) else None
+    if status is None and isinstance(e, ProviderError):
+        m = _HTTP_STATUS.search(str(e))  # adapters that raise "HTTP 503 from host: ..."
+        status = int(m.group(1)) if m else None
+    return status
 
 
 def _network(e: BaseException) -> bool:
