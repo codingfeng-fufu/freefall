@@ -108,7 +108,9 @@ def test_live_talk_key_with_input_monitor(monkeypatch, tmp_path, event):
 
     _fake_capture(monkeypatch)
     monkeypatch.setattr("freefall.act.backend.make_input_backend", lambda live: DryRunBackend())
-    monkeypatch.setattr("freefall.tasks.TaskStore", Mock())
+    tasks = Mock()
+    tasks.unfinished.return_value = []
+    monkeypatch.setattr("freefall.tasks.TaskStore", Mock(return_value=tasks))
     monkeypatch.setattr("freefall.telemetry.Telemetry", Mock())
     held = {0x77}
     stt = audio.FakeSTT("read")
@@ -134,7 +136,9 @@ def test_live_talk_key_with_input_monitor(monkeypatch, tmp_path, event):
         held.clear()
         yield SPEECH, rate
 
-    async def run(brain, task):
+    async def run(brain, task, *, under_lock=None):
+        if under_lock is not None:
+            under_lock()
         await asyncio.sleep(0)
         expected = int(event in ("keyboard", "mouse"))
         assert brain.takeovers == expected

@@ -704,29 +704,40 @@ def cmd_doctor(args) -> int:
 
 
 # ------------------------------------------------------------------------- run
-def watch_user_input(brain, executor, loop, *, talk_active: Event | None = None):
+def watch_user_input(brain, executor, loop):
     """Connect the CLI input monitor to the brain. Returns the monitor's
-    on_user_input hook. A type line stops only on a takeover the brain
-    did not ignore, so keys answering a terminal confirmation do not count."""
-    from .act.interrupt import ESC_KEYCODE
-    from .audio.push_to_talk import VK_F8
-
+    on_user_input hook: each event goes to brain.interrupt on the loop. A
+    type line stops only on a takeover the brain did not ignore (not on the
+    keys that answer a terminal confirmation, which the raw monitor count
+    would include)."""
     executor.user_event_count = lambda: brain.takeovers
 
     def on_user_input(kind, keycode=None, at=None):
-        # Decide on the monitor thread: the loop may see a queued F8 repeat
-        # only after recording has ended. Remember short Esc taps between reads.
-        if kind == "key_down" and talk_active is not None and talk_active.is_set():
-            if keycode == VK_F8:
-                return
-            if keycode == ESC_KEYCODE:
-                talk_active.clear()
         # `at`: when the monitor saw the key (UserInputMonitor.handle), else
         # now, on the monitor's thread. The loop may be busy and handle it
         # much later (Brain._answers_prompt).
         loop.call_soon_threadsafe(brain.interrupt, f"user {kind}", keycode, time.monotonic() if at is None else at)
 
     return on_user_input
+
+
+def _talk_key_filter(forward, active: Event | None):
+    """Filter F8 on the monitor thread and catch Esc between audio reads."""
+    if active is None:
+        return forward
+
+    from .act.interrupt import ESC_KEYCODE
+    from .audio.push_to_talk import VK_F8
+
+    def handle(kind, keycode=None, at=None):
+        if kind == "key_down" and active.is_set():
+            if keycode == VK_F8:
+                return
+            if keycode == ESC_KEYCODE:
+                active.clear()
+        forward(kind, keycode, at)
+
+    return handle
 
 
 async def _run_async(args, cfg: Config) -> int:
@@ -846,18 +857,19 @@ async def _run_async(args, cfg: Config) -> int:
     )
 
     monitor = None
-    talk_active = None
     if not args.no_tap:
         from .act.interrupt import UserInputMonitor
 
-        loop = asyncio.get_running_loop()
+        talk_active = None
         if live and getattr(args, "push_to_talk", False):
             talk_active = Event()
             talk_active.set()
-        on_user_input = watch_user_input(brain, executor, loop, talk_active=talk_active)
+            brain._talk_active = talk_active
+        loop = asyncio.get_running_loop()
+        on_user_input = watch_user_input(brain, executor, loop)
         monitor = UserInputMonitor(
             killswitch,
-            on_user_input=on_user_input if live else None,
+            on_user_input=_talk_key_filter(on_user_input, talk_active) if live else None,
             on_kill=lambda: loop.call_soon_threadsafe(out, "KILL SWITCH: Esc x2, stopping"),
         ).start()
         brain.user_idle = monitor.idle_for
@@ -884,7 +896,7 @@ async def _run_async(args, cfg: Config) -> int:
             from .audio.voice import TranscriptionFailed, VoiceDecisionFailed
 
             try:
-                task_text = await _voice_start(args, cfg, decider, brain, out, talk_active=talk_active)
+                task_text = await _voice_start(args, cfg, decider, brain, out)
             except TranscriptionFailed as exc:
                 out(
                     f"speech-to-text failed: {exc}; check the speech-to-text service, its key and the network. Nothing to do"
@@ -957,7 +969,7 @@ async def _run_async(args, cfg: Config) -> int:
     return 0 if result.status in ok else 1
 
 
-async def _voice_start(args, cfg: Config, decider, brain, out, *, talk_active: Event | None = None):
+async def _voice_start(args, cfg: Config, decider, brain, out):
     """Start the voice pipeline; return the first utterance addressed to us
     (possibly a partial, before the user finished speaking)."""
     from .audio import VoicePipeline, make_stt, mic_chunks, wav_chunks
@@ -1026,6 +1038,8 @@ async def _voice_start(args, cfg: Config, decider, brain, out, *, talk_active: E
         try:
             if push_to_talk:
                 from .audio.push_to_talk import RATE, record
+
+                talk_active = getattr(brain, "_talk_active", None)
 
                 def cancelled() -> bool:
                     return brain.killswitch.stopped or (talk_active is not None and not talk_active.is_set())
