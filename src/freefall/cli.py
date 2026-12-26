@@ -1838,14 +1838,14 @@ def cmd_serve(args):
     from .server import serve
 
     cfg = _config_from_args(args)
-    guide_preferences = None
     if getattr(args, "guide_memory", None):
         from .chat_profile import GuidePreferences
 
         if args.host not in {"localhost", "127.0.0.1", "::1"} or not cfg.app_notes:
             raise ConfigError("--guide-memory requires a loopback server and app notes enabled.")
         try:
-            guide_preferences = GuidePreferences(cfg, *args.guide_memory)
+            # Runtime only: profile data must never enter the serialized config.
+            cfg._guide_preferences = GuidePreferences(cfg, *args.guide_memory)
         except (OSError, ValueError) as exc:
             raise ConfigError(str(exc)) from exc
     if getattr(args, "runs_dir", None):
@@ -1890,8 +1890,7 @@ def cmd_serve(args):
         flush=True,
     )
     try:
-        options = {"guide_preferences": guide_preferences} if guide_preferences else {}
-        asyncio.run(serve(args.host, args.port, cfg, **options))
+        asyncio.run(serve(args.host, args.port, cfg))
     except OSError as exc:
         # 48 on macOS, 98 on Linux; Windows sockets report WSAEADDRINUSE (10048).
         if exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", None)):

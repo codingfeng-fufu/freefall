@@ -147,8 +147,9 @@ def test_guide_reads_only_matching_app_preferences_and_rechecks_deletion(tmp_pat
     topics.current.select_app("Mail")
     topics.current.selected.pins.put("style", "short subject")
     profile.save(topics)
+    cfg._guide_preferences = GuidePreferences(cfg, "work", "1", "mail.exe")
+    assert "_guide_preferences" not in cfg.public_dict()
     session = Session(cfg, ws=object())
-    session.guide_preferences = GuidePreferences(cfg, "work", "1", "mail.exe")
 
     async def hints(app="Mail", mode="guide", capture="app", provider="fake:demo", user=True):
         session.target_app, session.mode, session.capture_mode = app, mode, capture

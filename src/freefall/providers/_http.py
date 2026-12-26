@@ -94,7 +94,7 @@ def _safe_error_text(body: bytes, limit: int = 400) -> str:
     return redact_provider_text(text)[:limit]
 
 
-async def _sse_data(resp: httpx.Response, timing: StreamTiming | None = None) -> AsyncIterator[str | None]:
+async def _sse_data(resp: httpx.Response) -> AsyncIterator[str | None]:
     """Mark event boundaries with None, including a missing final blank line."""
     saw_data = False
     async for line in resp.aiter_lines():
@@ -105,9 +105,10 @@ async def _sse_data(resp: httpx.Response, timing: StreamTiming | None = None) ->
             if not data:
                 continue
             saw_data = True
+            # A clean EOF without a terminal event is not a complete chat reply.
+            if data == "[DONE]" and (timing := resp.extensions.get("freefall.stream_timing")):
+                timing.finished = True
             if data == "[DONE]":
-                if timing is not None:
-                    timing.finished = True
                 break
             yield data
     if not saw_data:
@@ -142,6 +143,8 @@ async def sse_json(
     async with c.stream("POST", url, headers=headers, json=payload) as resp:
         if timing:
             timing.mark_headers()
+            if timing.finished is not None:
+                resp.extensions["freefall.stream_timing"] = timing
         if resp.status_code >= 400:
             body = await resp.aread()
             text = f"HTTP {resp.status_code} from {httpx.URL(url).host}: {_safe_error_text(body)}"
@@ -153,7 +156,7 @@ async def sse_json(
                 retry_after=parse_retry_after(resp.headers.get("retry-after")),
             )
         pending: list[str] = []
-        async for data in _sse_data(resp, timing):
+        async for data in _sse_data(resp):
             if data is None:
                 if not pending:
                     continue
