@@ -245,6 +245,9 @@ class _DownloadClient:
 
     def stream(self, method: str, url: str):
         if self.client is None:
+            # The installer imports httpx locally on builds with lazy audio imports.
+            import httpx
+
             try:
                 self.client = httpx.Client(follow_redirects=True, timeout=httpx.Timeout(30.0))
             except (OSError, ValueError, ImportError, httpx.InvalidURL) as exc:
