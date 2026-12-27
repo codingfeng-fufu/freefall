@@ -1,0 +1,116 @@
+Freefall issue #3275 | Windows | offline
+Base f5e19abac1d4d8f6868625b83ff0ccc30ab6e65d + tests/test_audio_cli.py from patch
+Patch e3cc68cf8af84a5d37f722b910b7b74625bcb6fd
+
+Recorded test (Python 3.13.1)
+python -m pytest -o addopts= -q --tb=short --no-header -p no:cacheprovider "tests/test_audio_cli.py::test_deepseek_speech_route_preserves_the_configured_base"
+
+main | exit 1
+.FFF...FF                                                                [100%]
+================================== FAILURES ===================================
+_ test_deepseek_speech_route_preserves_the_configured_base[/v1-/v1/tools/asr] _
+tests\test_audio_cli.py:444: in test_deepseek_speech_route_preserves_the_configured_base
+    assert str(request.url) == origin + expected
+E   AssertionError: assert 'https://spee.../v1/tools/asr' == 'https://spee.../v1/tools/asr'
+E     
+E     - https://speech.example.org/v1/tools/asr
+E     + https://speech.example.org/v1/v1/tools/asr
+E     ?                               +++
+_ test_deepseek_speech_route_preserves_the_configured_base[/v1/-/v1/tools/asr] _
+tests\test_audio_cli.py:444: in test_deepseek_speech_route_preserves_the_configured_base
+    assert str(request.url) == origin + expected
+E   AssertionError: assert 'https://spee.../v1/tools/asr' == 'https://spee.../v1/tools/asr'
+E     
+E     - https://speech.example.org/v1/tools/asr
+E     + https://speech.example.org/v1/v1/tools/asr
+E     ?                               +++
+_ test_deepseek_speech_route_preserves_the_configured_base[/gateway/v1-/gateway/v1/tools/asr] _
+tests\test_audio_cli.py:444: in test_deepseek_speech_route_preserves_the_configured_base
+    assert str(request.url) == origin + expected
+E   AssertionError: assert 'https://spee.../v1/tools/asr' == 'https://spee.../v1/tools/asr'
+E     
+E     - https://speech.example.org/gateway/v1/tools/asr
+E     + https://speech.example.org/gateway/v1/v1/tools/asr
+E     ?                                       +++
+_ test_deepseek_speech_route_preserves_the_configured_base[/proxy/v1/?lang=zh&team=a%2Fb-/proxy/v1/tools/asr?lang=zh&team=a%2Fb] _
+tests\test_audio_cli.py:444: in test_deepseek_speech_route_preserves_the_configured_base
+    assert str(request.url) == origin + expected
+E   AssertionError: assert 'https://spee.../v1/tools/asr' == 'https://spee...zh&team=a%2Fb'
+E     
+E     - https://speech.example.org/proxy/v1/tools/asr?lang=zh&team=a%2Fb
+E     ?                                     ---------
+E     + https://speech.example.org/proxy/v1/?lang=zh&team=a%2Fb/v1/tools/asr
+E     ?                                                        +++++++++++++
+_ test_deepseek_speech_route_preserves_the_configured_base[/proxy?prefix=/demo/-/proxy/v1/tools/asr?prefix=/demo/] _
+tests\test_audio_cli.py:444: in test_deepseek_speech_route_preserves_the_configured_base
+    assert str(request.url) == origin + expected
+E   AssertionError: assert 'https://spee.../v1/tools/asr' == 'https://spee...prefix=/demo/'
+E     
+E     - https://speech.example.org/proxy/v1/tools/asr?prefix=/demo/
+E     ?                                 -------------
+E     + https://speech.example.org/proxy?prefix=/demo/v1/tools/asr
+E     ?                                               ++++++++++++
+=========================== short test summary info ===========================
+FAILED tests/test_audio_cli.py::test_deepseek_speech_route_preserves_the_configured_base[/v1-/v1/tools/asr]
+FAILED tests/test_audio_cli.py::test_deepseek_speech_route_preserves_the_configured_base[/v1/-/v1/tools/asr]
+FAILED tests/test_audio_cli.py::test_deepseek_speech_route_preserves_the_configured_base[/gateway/v1-/gateway/v1/tools/asr]
+FAILED tests/test_audio_cli.py::test_deepseek_speech_route_preserves_the_configured_base[/proxy/v1/?lang=zh&team=a%2Fb-/proxy/v1/tools/asr?lang=zh&team=a%2Fb]
+FAILED tests/test_audio_cli.py::test_deepseek_speech_route_preserves_the_configured_base[/proxy?prefix=/demo/-/proxy/v1/tools/asr?prefix=/demo/]
+5 failed, 4 passed in 0.60s
+
+pr | exit 0
+.........                                                                [100%]
+9 passed in 0.52s
+
+Additional entry point check (Python 3.13.1)
+python probe.py
+stdout for both runs and final assertion if any
+
+before | exit 1
+root chat: Ready paths: ['/chat/completions', '/v1/tools/asr'] task starts: 1
+/v1 chat: Ready paths: ['/v1/chat/completions', '/v1/v1/tools/asr'] task starts: 0
+/v1/ chat: Ready paths: ['/v1/chat/completions', '/v1/v1/tools/asr'] task starts: 0
+AssertionError: [1, 0, 0]
+
+after | exit 0
+root chat: Ready paths: ['/chat/completions', '/v1/tools/asr'] task starts: 1
+/v1 chat: Ready paths: ['/v1/chat/completions', '/v1/tools/asr'] task starts: 1
+/v1/ chat: Ready paths: ['/v1/chat/completions', '/v1/tools/asr'] task starts: 1
+
+Expanded suite
+python -m pytest -o addopts= -q -p no:cacheprovider --tb=short tests/test_audio_cli.py tests/test_voice_local.py tests/test_voice_missing_key.py tests/test_firstrun.py tests/test_ptt_overlay_fits.py tests/test_speech_fallback.py tests/test_providers.py tests/test_config_validation.py tests/test_config_errors.py tests/test_config_path.py tests/test_protocol_spec.py
+
+Python 3.12.16
+...........................................................ss...ssssssss [ 24%]
+ss...................................................................... [ 48%]
+...........................s............................................ [ 72%]
+.................................................................ss..... [ 96%]
+.........                                                                [100%]
+282 passed, 15 skipped in 26.09s
+
+Python 3.13.1
+...........................................................ss...ssssssss [ 24%]
+ss...................................................................... [ 48%]
+...........................s............................................ [ 72%]
+.................................................................ss..... [ 96%]
+.........                                                                [100%]
+282 passed, 15 skipped in 27.72s
+
+Skip reasons from an additional Python 3.13.1 run with -rs
+SKIPPED [2] tests\test_voice_local.py:172: needs macOS say and afconvert
+SKIPPED [10] tests\test_voice_local.py:777: translated quick starts live in the dev repo docs/
+SKIPPED [1] tests\test_speech_fallback.py:153: no docs/PROTOCOL.md in this tree
+SKIPPED [1] tests\test_config_path.py:21: no character devices or FIFOs
+SKIPPED [1] tests\test_config_path.py:27: POSIX FIFOs
+
+ruff.exe check .
+All checks passed!
+
+ruff.exe format --check .
+584 files already formatted
+
+python.exe scripts/ci/gate.py conflicts
+conflicts: ok
+
+python.exe scripts/ci/gate.py leaks
+leaks: ok

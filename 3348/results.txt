@@ -1,0 +1,68 @@
+Freefall issue #3348 | Windows | offline
+Base f5e19abac1d4d8f6868625b83ff0ccc30ab6e65d + tests/test_local_speech.py from patch
+Patch 0f3d2ee961dd7e6f290acb749fbf2114790c0c65
+
+Recorded test (Python 3.13.1)
+python -m pytest -o addopts= -q --tb=short --no-header -p no:cacheprovider "tests/test_local_speech.py::test_install_rejects_insufficient_space_before_first_download"
+
+main | exit 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+________ test_install_rejects_insufficient_space_before_first_download ________
+tests\test_local_speech.py:70: in test_install_rejects_insufficient_space_before_first_download
+    with pytest.raises(local_speech.LocalSpeechError) as exc:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   Failed: DID NOT RAISE LocalSpeechError
+=========================== short test summary info ===========================
+FAILED tests/test_local_speech.py::test_install_rejects_insufficient_space_before_first_download
+1 failed in 0.55s
+
+pr | exit 0
+.                                                                        [100%]
+1 passed in 0.49s
+
+Additional entry point check (Python 3.13.1)
+python probe.py
+stdout for both runs and final assertion if any
+
+before | exit 1
+Free: 3000 exit: 0 GETs: 2 files: 2
+Free: 5010 exit: 0 GETs: 2 files: 2
+AssertionError: (0, 2, 2)
+
+after | exit 0
+Free: 3000 exit: 1 GETs: 0 files: 0
+error Not enough disk space for the speech model. Missing files need 5010 bytes, 3000 bytes are free. Free at least 2010 more bytes and try again.
+Free: 5010 exit: 0 GETs: 2 files: 2
+
+Expanded suite
+python -m pytest -o addopts= -q -p no:cacheprovider --tb=short tests/test_local_speech.py tests/test_speech_model_storage.py tests/test_voice_local.py tests/test_speech_fallback.py tests/test_canary_language.py tests/test_protocol_spec.py
+
+Python 3.12.16
+...............................................................ss...ssss [ 47%]
+ssssss.................s................................................ [ 94%]
+........                                                                 [100%]
+139 passed, 13 skipped in 18.08s
+
+Python 3.13.1
+...............................................................ss...ssss [ 47%]
+ssssss.................s................................................ [ 94%]
+........                                                                 [100%]
+139 passed, 13 skipped in 19.91s
+
+Skip reasons from an additional Python 3.13.1 run with -rs
+SKIPPED [2] tests\test_voice_local.py:172: needs macOS say and afconvert
+SKIPPED [10] tests\test_voice_local.py:777: translated quick starts live in the dev repo docs/
+SKIPPED [1] tests\test_speech_fallback.py:153: no docs/PROTOCOL.md in this tree
+
+ruff.exe check .
+All checks passed!
+
+ruff.exe format --check .
+584 files already formatted
+
+python.exe scripts/ci/gate.py conflicts
+conflicts: ok
+
+python.exe scripts/ci/gate.py leaks
+leaks: ok

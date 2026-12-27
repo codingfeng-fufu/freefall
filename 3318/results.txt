@@ -1,0 +1,108 @@
+Freefall issue #3318 | Windows | offline
+Base f5e19abac1d4d8f6868625b83ff0ccc30ab6e65d + tests/test_doctor_selected_local.py from patch
+Patch 197d7d72af189ecee5ed147a608adad8698a6ff7
+
+Recorded test (Python 3.13.1)
+python -m pytest -o addopts= -q --tb=short --no-header -p no:cacheprovider "tests/test_doctor_selected_local.py::test_doctor_checks_exact_local_model_ids"
+
+main | exit 1
+FF..FFFF                                                                 [100%]
+================================== FAILURES ===================================
+_ test_doctor_checks_exact_local_model_ids[vision:4b-vision:8b-True-lmstudio] _
+tests\test_doctor_selected_local.py:144: in test_doctor_checks_exact_local_model_ids
+    assert ("All good" in out) == (not missing)
+E   assert ('All good' in 'freefall 0.3.1 doctor\n\nPermissions of your terminal app, the app that runs this terminal (only for\nfreefall run he...er (their own status command only):\n\nAll good. Try a safe dry run: freefall run --text "open the Downloads folder"\n') == not True
+___ test_doctor_checks_exact_local_model_ids[vision:4b-vision:8b-True-vllm] ___
+tests\test_doctor_selected_local.py:144: in test_doctor_checks_exact_local_model_ids
+    assert ("All good" in out) == (not missing)
+E   assert ('All good' in 'freefall 0.3.1 doctor\n\nPermissions of your terminal app, the app that runs this terminal (only for\nfreefall run he...er (their own status command only):\n\nAll good. Try a safe dry run: freefall run --text "open the Downloads folder"\n') == not True
+_ test_doctor_checks_exact_local_model_ids[Team/Model-team/model-True-lmstudio] _
+tests\test_doctor_selected_local.py:144: in test_doctor_checks_exact_local_model_ids
+    assert ("All good" in out) == (not missing)
+E   assert ('All good' in 'freefall 0.3.1 doctor\n\nPermissions of your terminal app, the app that runs this terminal (only for\nfreefall run he...er (their own status command only):\n\nAll good. Try a safe dry run: freefall run --text "open the Downloads folder"\n') == not True
+__ test_doctor_checks_exact_local_model_ids[Team/Model-team/model-True-vllm] __
+tests\test_doctor_selected_local.py:144: in test_doctor_checks_exact_local_model_ids
+    assert ("All good" in out) == (not missing)
+E   assert ('All good' in 'freefall 0.3.1 doctor\n\nPermissions of your terminal app, the app that runs this terminal (only for\nfreefall run he...er (their own status command only):\n\nAll good. Try a safe dry run: freefall run --text "open the Downloads folder"\n') == not True
+_ test_doctor_checks_exact_local_model_ids[vision-vision:latest-True-lmstudio] _
+tests\test_doctor_selected_local.py:144: in test_doctor_checks_exact_local_model_ids
+    assert ("All good" in out) == (not missing)
+E   assert ('All good' in 'freefall 0.3.1 doctor\n\nPermissions of your terminal app, the app that runs this terminal (only for\nfreefall run he...er (their own status command only):\n\nAll good. Try a safe dry run: freefall run --text "open the Downloads folder"\n') == not True
+__ test_doctor_checks_exact_local_model_ids[vision-vision:latest-True-vllm] ___
+tests\test_doctor_selected_local.py:144: in test_doctor_checks_exact_local_model_ids
+    assert ("All good" in out) == (not missing)
+E   assert ('All good' in 'freefall 0.3.1 doctor\n\nPermissions of your terminal app, the app that runs this terminal (only for\nfreefall run he...er (their own status command only):\n\nAll good. Try a safe dry run: freefall run --text "open the Downloads folder"\n') == not True
+=========================== short test summary info ===========================
+FAILED tests/test_doctor_selected_local.py::test_doctor_checks_exact_local_model_ids[vision:4b-vision:8b-True-lmstudio]
+FAILED tests/test_doctor_selected_local.py::test_doctor_checks_exact_local_model_ids[vision:4b-vision:8b-True-vllm]
+FAILED tests/test_doctor_selected_local.py::test_doctor_checks_exact_local_model_ids[Team/Model-team/model-True-lmstudio]
+FAILED tests/test_doctor_selected_local.py::test_doctor_checks_exact_local_model_ids[Team/Model-team/model-True-vllm]
+FAILED tests/test_doctor_selected_local.py::test_doctor_checks_exact_local_model_ids[vision-vision:latest-True-lmstudio]
+FAILED tests/test_doctor_selected_local.py::test_doctor_checks_exact_local_model_ids[vision-vision:latest-True-vllm]
+6 failed, 2 passed in 0.69s
+
+pr | exit 0
+........                                                                 [100%]
+8 passed in 0.64s
+
+Additional entry point check (Python 3.13.1)
+python probe.py
+stdout for both runs and final assertion if any
+
+before | exit 1
+lmstudio:vision:4b list POSTs: 0 All good: True alias: False
+lmstudio:vision:4b ping POSTs: 1 All good: False alias: False
+lmstudio:vision:8b list POSTs: 0 All good: True alias: False
+lmstudio:vision:8b ping POSTs: 1 All good: True alias: False
+lmstudio:alias list POSTs: 0 All good: True alias: False
+lmstudio:alias ping POSTs: 1 All good: True alias: False
+vllm:vision:4b list POSTs: 0 All good: True alias: False
+vllm:vision:4b ping POSTs: 1 All good: False alias: False
+vllm:vision:8b list POSTs: 0 All good: True alias: False
+vllm:vision:8b ping POSTs: 1 All good: True alias: False
+vllm:alias list POSTs: 0 All good: True alias: False
+vllm:alias ping POSTs: 1 All good: True alias: False
+AssertionError: [False, True, True, True, False, False, False, True, True, True, False, False]
+
+after | exit 0
+lmstudio:vision:4b list POSTs: 0 All good: False alias: False
+lmstudio:vision:4b ping POSTs: 1 All good: False alias: False
+lmstudio:vision:8b list POSTs: 0 All good: True alias: False
+lmstudio:vision:8b ping POSTs: 1 All good: True alias: False
+lmstudio:alias list POSTs: 0 All good: False alias: False
+lmstudio:alias ping POSTs: 1 All good: True alias: True
+vllm:vision:4b list POSTs: 0 All good: False alias: False
+vllm:vision:4b ping POSTs: 1 All good: False alias: False
+vllm:vision:8b list POSTs: 0 All good: True alias: False
+vllm:vision:8b ping POSTs: 1 All good: True alias: False
+vllm:alias list POSTs: 0 All good: False alias: False
+vllm:alias ping POSTs: 1 All good: True alias: True
+
+Expanded suite
+python -m pytest -o addopts= -q -p no:cacheprovider --tb=short tests/test_doctor_selected_local.py tests/test_doctor_local_servers.py tests/test_doctor_ping.py tests/test_firstrun.py tests/test_doctor_data_folder.py tests/test_doctor_redact_ping.py tests/test_ping_fail_redact.py tests/test_reasoning_ping.py tests/test_protocol_spec.py
+
+Python 3.12.16
+........................................................................ [ 52%]
+......................................ss..........................       [100%]
+136 passed, 2 skipped in 5.93s
+
+Python 3.13.1
+........................................................................ [ 52%]
+......................................ss..........................       [100%]
+136 passed, 2 skipped in 5.53s
+
+Skip reasons from an additional Python 3.13.1 run with -rs
+SKIPPED [1] tests\test_doctor_data_folder.py:68: POSIX mode bits
+SKIPPED [1] tests\test_doctor_data_folder.py:79: POSIX mode bits
+
+ruff.exe check .
+All checks passed!
+
+ruff.exe format --check .
+584 files already formatted
+
+python.exe scripts/ci/gate.py conflicts
+conflicts: ok
+
+python.exe scripts/ci/gate.py leaks
+leaks: ok
