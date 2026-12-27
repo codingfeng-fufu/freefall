@@ -1,0 +1,99 @@
+Freefall issue #3305 | Windows | offline
+Base 9c899c04a16f013cac4e5ec325580dcf4c4253e4 + tests/test_local_speech.py from patch
+Patch 314f4c0e5676a97fc5447acf79afedbbb67ce1f6
+
+Recorded test (Python 3.13.1)
+python -m pytest -o addopts= -q --tb=short --no-header -p no:cacheprovider "tests/test_local_speech.py::test_speech_discards_results_when_files_change_mid_request"
+
+main | exit 1
+FF                                                                       [100%]
+================================== FAILURES ===================================
+______ test_speech_discards_results_when_files_change_mid_request[load] _______
+tests\test_local_speech.py:313: in test_speech_discards_results_when_files_change_mid_request
+    with pytest.raises(local_speech.LocalSpeechError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   Failed: DID NOT RAISE LocalSpeechError
+___ test_speech_discards_results_when_files_change_mid_request[recognition] ___
+tests\test_local_speech.py:313: in test_speech_discards_results_when_files_change_mid_request
+    with pytest.raises(local_speech.LocalSpeechError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   Failed: DID NOT RAISE LocalSpeechError
+=========================== short test summary info ===========================
+FAILED tests/test_local_speech.py::test_speech_discards_results_when_files_change_mid_request[load]
+FAILED tests/test_local_speech.py::test_speech_discards_results_when_files_change_mid_request[recognition]
+2 failed in 0.80s
+
+pr | exit 0
+..                                                                       [100%]
+2 passed in 0.68s
+
+Additional entry point check (Python 3.13.1)
+python probe.py
+stdout for both runs and final assertion if any
+
+before | exit 1
+initial task: edit title loads: 1
+unchanged task: edit title loads: 1
+repair task: edit title loads: 1
+remove task: edit title loads: 1
+reinstall task: edit title loads: 1
+AssertionError
+
+after | exit 0
+initial task: edit title loads: 1
+unchanged task: edit title loads: 1
+repair task: read title loads: 2
+remove task: None loads: 2
+reinstall task: read title loads: 3
+
+Expanded suite
+python -m pytest -o addopts= -q -p no:cacheprovider --tb=short tests/test_local_speech.py tests/test_speech_model_storage.py tests/test_canary_language.py tests/test_speech_fallback.py tests/test_voice_local.py tests/test_audio_cli.py tests/test_protocol_spec.py tests/test_speech_worker.py -rs
+
+Python 3.12.16
+........................................................................ [ 38%]
+...................s................................ss...ssssssssss..... [ 76%]
+...................................ssss.....                             [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_speech_fallback.py:153: no docs/PROTOCOL.md in this tree
+SKIPPED [2] tests\test_voice_local.py:172: needs macOS say and afconvert
+SKIPPED [10] tests\test_voice_local.py:777: translated quick starts live in the dev repo docs/
+SKIPPED [1] tests\test_speech_worker.py:121: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:197: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:218: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:230: the speech helper needs pass_fds; Windows loads the model in process
+171 passed, 17 skipped in 26.65s
+
+Python 3.13.1
+........................................................................ [ 38%]
+...................s................................ss...ssssssssss..... [ 76%]
+...................................ssss.....                             [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_speech_fallback.py:153: no docs/PROTOCOL.md in this tree
+SKIPPED [2] tests\test_voice_local.py:172: needs macOS say and afconvert
+SKIPPED [10] tests\test_voice_local.py:777: translated quick starts live in the dev repo docs/
+SKIPPED [1] tests\test_speech_worker.py:121: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:197: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:218: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:230: the speech helper needs pass_fds; Windows loads the model in process
+171 passed, 17 skipped in 26.22s
+
+Skip reasons from an additional Python 3.13.1 run with -rs
+SKIPPED [1] tests\test_speech_fallback.py:153: no docs/PROTOCOL.md in this tree
+SKIPPED [2] tests\test_voice_local.py:172: needs macOS say and afconvert
+SKIPPED [10] tests\test_voice_local.py:777: translated quick starts live in the dev repo docs/
+SKIPPED [1] tests\test_speech_worker.py:121: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:197: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:218: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:230: the speech helper needs pass_fds; Windows loads the model in process
+
+ruff.exe check .
+All checks passed!
+
+ruff.exe format --check .
+589 files already formatted
+
+python.exe scripts/ci/gate.py conflicts
+conflicts: ok
+
+python.exe scripts/ci/gate.py leaks
+leaks: ok

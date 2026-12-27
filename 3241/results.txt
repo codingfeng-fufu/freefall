@@ -1,0 +1,98 @@
+Freefall issue #3241 | Windows | offline
+Base 9c899c04a16f013cac4e5ec325580dcf4c4253e4 + tests/test_live.py from patch
+Patch c33a0107957d5037742086c42e094d19d965c0a2
+
+Recorded test (Python 3.13.1)
+python -m pytest -o addopts= -q --tb=short --no-header -p no:cacheprovider "tests/test_live.py::test_openai_final_caption_recovers_the_completed_reply"
+
+main | exit 1
+FFFF..                                                                   [100%]
+================================== FAILURES ===================================
+__ test_openai_final_caption_recovers_the_completed_reply[missing-word-text] __
+tests\test_live.py:413: in test_openai_final_caption_recovers_the_completed_reply
+    assert _openai_captions(events, speak=audio) == [*expected, (full, True)]
+E   AssertionError: assert [('I did send...d it.', True)] == [('I did send...d it.', True)]
+E     
+E     At index 1 diff: ('I did send it.', True) != ('I did not send it.', True)
+E     Use -v to get more diff
+_ test_openai_final_caption_recovers_the_completed_reply[missing-word-speech] _
+tests\test_live.py:413: in test_openai_final_caption_recovers_the_completed_reply
+    assert _openai_captions(events, speak=audio) == [*expected, (full, True)]
+E   AssertionError: assert [('I did send...d it.', True)] == [('I did send...d it.', True)]
+E     
+E     At index 1 diff: ('I did send it.', True) != ('I did not send it.', True)
+E     Use -v to get more diff
+____ test_openai_final_caption_recovers_the_completed_reply[no-delta-text] ____
+tests\test_live.py:413: in test_openai_final_caption_recovers_the_completed_reply
+    assert _openai_captions(events, speak=audio) == [*expected, (full, True)]
+E   AssertionError: assert [] == [('I did not send it.', True)]
+E     
+E     Right contains one more item: ('I did not send it.', True)
+E     Use -v to get more diff
+___ test_openai_final_caption_recovers_the_completed_reply[no-delta-speech] ___
+tests\test_live.py:413: in test_openai_final_caption_recovers_the_completed_reply
+    assert _openai_captions(events, speak=audio) == [*expected, (full, True)]
+E   AssertionError: assert [] == [('I did not send it.', True)]
+E     
+E     Right contains one more item: ('I did not send it.', True)
+E     Use -v to get more diff
+=========================== short test summary info ===========================
+FAILED tests/test_live.py::test_openai_final_caption_recovers_the_completed_reply[missing-word-text]
+FAILED tests/test_live.py::test_openai_final_caption_recovers_the_completed_reply[missing-word-speech]
+FAILED tests/test_live.py::test_openai_final_caption_recovers_the_completed_reply[no-delta-text]
+FAILED tests/test_live.py::test_openai_final_caption_recovers_the_completed_reply[no-delta-speech]
+4 failed, 2 passed in 1.37s
+
+pr | exit 0
+......                                                                   [100%]
+6 passed in 1.15s
+
+Additional entry point check (Python 3.13.1)
+python probe.py
+stdout for both runs and final assertion if any
+
+before | exit 1
+Text 'I did send it.' -> ['I did send it.']
+Text '' -> []
+Text 'I did not send it.' -> ['I did not send it.']
+Audio 'I did send it.' -> ['I did send it.']
+Audio '' -> []
+Audio 'I did not send it.' -> ['I did not send it.']
+AssertionError
+
+after | exit 0
+Text 'I did send it.' -> ['I did not send it.']
+Text '' -> ['I did not send it.']
+Text 'I did not send it.' -> ['I did not send it.']
+Audio 'I did send it.' -> ['I did not send it.']
+Audio '' -> ['I did not send it.']
+Audio 'I did not send it.' -> ['I did not send it.']
+
+Expanded suite
+python -m pytest -o addopts= -q -p no:cacheprovider --tb=short tests/test_live.py tests/test_openai_live_voice.py tests/test_live_act_limit.py tests/test_live_agent_refs.py tests/test_live_burst.py tests/test_live_duplex.py tests/test_live_late_disconnect_1374.py tests/test_bench_live.py tests/test_protocol_spec.py -rs
+
+Python 3.12.16
+........................................................................ [ 36%]
+........................................................................ [ 72%]
+......................................................                   [100%]
+198 passed in 12.58s
+
+Python 3.13.1
+........................................................................ [ 36%]
+........................................................................ [ 72%]
+......................................................                   [100%]
+198 passed in 20.87s
+
+Skip reasons from an additional Python 3.13.1 run with -rs
+
+ruff.exe check .
+All checks passed!
+
+ruff.exe format --check .
+589 files already formatted
+
+python.exe scripts/ci/gate.py conflicts
+conflicts: ok
+
+python.exe scripts/ci/gate.py leaks
+leaks: ok
