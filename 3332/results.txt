@@ -1,0 +1,94 @@
+Freefall issue #3332 | Windows 11 | offline
+Base 9c899c04a16f013cac4e5ec325580dcf4c4253e4 + tests/test_replay.py from patch
+Patch 19137e15b89845ab39d77c2d6a7bff04c31394a4
+
+Recorded test (Python 3.13.1, local paths and addresses omitted)
+python -m pytest -o addopts= -q --tb=short --no-header -p no:cacheprovider "tests/test_replay.py::test_replay_reports_empty_log_without_opening_an_older_session"
+
+main | exit 1
+FFF                                                                      [100%]
+================================== FAILURES ===================================
+______ test_replay_reports_empty_log_without_opening_an_older_session[] _______
+tests\test_replay.py:57: in test_replay_reports_empty_log_without_opening_an_older_session
+    assert main(["replay", str(target)]) == 1
+E   AssertionError: assert 0 == 1
+[local path omitted]
+---------------------------- Captured stdout call -----------------------------
+replay [temp]\pytest-of-冯宗林\pytest-0\test_replay_reports_empty_log_0\latest.jsonl
+___ test_replay_reports_empty_log_without_opening_an_older_session[ \n\r\n] ___
+tests\test_replay.py:57: in test_replay_reports_empty_log_without_opening_an_older_session
+    assert main(["replay", str(target)]) == 1
+E   AssertionError: assert 0 == 1
+[local path omitted]
+---------------------------- Captured stdout call -----------------------------
+replay [temp]\pytest-of-冯宗林\pytest-0\test_replay_reports_empty_log_1\latest.jsonl
+_ test_replay_reports_empty_log_without_opening_an_older_session[\xef\xbb\xbf\n] _
+tests\test_replay.py:57: in test_replay_reports_empty_log_without_opening_an_older_session
+    assert main(["replay", str(target)]) == 1
+E   AssertionError: assert 0 == 1
+[local path omitted]
+---------------------------- Captured stdout call -----------------------------
+replay [temp]\pytest-of-冯宗林\pytest-0\test_replay_reports_empty_log_2\latest.jsonl
+=========================== short test summary info ===========================
+FAILED tests/test_replay.py::test_replay_reports_empty_log_without_opening_an_older_session[]
+FAILED tests/test_replay.py::test_replay_reports_empty_log_without_opening_an_older_session[ \n\r\n]
+FAILED tests/test_replay.py::test_replay_reports_empty_log_without_opening_an_older_session[\xef\xbb\xbf\n]
+3 failed in 1.11s
+
+pr | exit 0
+...                                                                      [100%]
+3 passed in 0.98s
+
+Additional entry point check (Python 3.13.1)
+python probe.py
+stdout for both runs and final assertion if any
+
+before | exit 1
+replay runs exit 0 private text shown False empty warning False
+replay --list runs exit 2 private text shown False empty warning False
+replay runs/earlier.jsonl exit 0 private text shown True empty warning False
+AssertionError
+
+after | exit 0
+replay runs exit 1 private text shown False empty warning True
+replay --list runs exit 0 private text shown False empty warning False
+latest.jsonl  empty
+earlier.jsonl  timeout=1
+replay runs/earlier.jsonl exit 0 private text shown True empty warning False
+
+Expanded tests
+python -m pytest -o addopts= -q -p no:cacheprovider --tb=short -rs tests/test_replay.py tests/test_replay_bom.py tests/test_replay_path.py tests/test_replay_config.py tests/test_replay_tail.py tests/test_cli_task_history.py tests/test_cli_exact_flags.py tests/test_routines.py tests/test_config_path.py tests/test_protocol_spec.py
+
+Python 3.13.1
+...................sss.................................................. [ 70%]
+..............ss..............                                           [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_replay_path.py:16: no character devices or FIFOs
+SKIPPED [1] tests\test_replay_path.py:24: no character devices or FIFOs
+SKIPPED [1] tests\test_replay_path.py:30: POSIX FIFOs
+SKIPPED [1] tests\test_config_path.py:21: no character devices or FIFOs
+SKIPPED [1] tests\test_config_path.py:27: POSIX FIFOs
+97 passed, 5 skipped in 8.82s
+
+Python 3.12.16
+...................sss.................................................. [ 70%]
+..............ss..............                                           [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_replay_path.py:16: no character devices or FIFOs
+SKIPPED [1] tests\test_replay_path.py:24: no character devices or FIFOs
+SKIPPED [1] tests\test_replay_path.py:30: POSIX FIFOs
+SKIPPED [1] tests\test_config_path.py:21: no character devices or FIFOs
+SKIPPED [1] tests\test_config_path.py:27: POSIX FIFOs
+97 passed, 5 skipped in 9.07s
+
+ruff.exe check .
+All checks passed!
+
+ruff.exe format --check .
+589 files already formatted
+
+python.exe scripts/ci/gate.py conflicts
+conflicts: ok
+
+python.exe scripts/ci/gate.py leaks
+leaks: ok

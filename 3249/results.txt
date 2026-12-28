@@ -1,0 +1,89 @@
+Freefall issue #3249 | Windows 11 | offline
+Base 9c899c04a16f013cac4e5ec325580dcf4c4253e4 + tests/test_speech_fallback.py from patch
+Patch 95301a912891d0eb1a33c59474a29866bb3ed78f
+
+Recorded test (Python 3.13.1, local paths and addresses omitted)
+python -m pytest -o addopts= -q --tb=short --no-header -p no:cacheprovider "tests/test_speech_fallback.py::test_automatic_fallback_skips_a_model_that_cannot_start"
+
+main | exit 1
+F                                                                        [100%]
+================================== FAILURES ===================================
+___________ test_automatic_fallback_skips_a_model_that_cannot_start ___________
+tests\test_speech_fallback.py:115: in test_automatic_fallback_skips_a_model_that_cannot_start
+    assert loaded == ["parakeet:v3", "whisper:small"]
+E   AssertionError: assert ['parakeet:v3'] == ['parakeet:v3...hisper:small']
+E     
+E     Right contains one more item: 'whisper:small'
+E     Use -v to get more diff
+---------------------------- Captured stderr call -----------------------------
+push to talk: openai:gpt-4o-mini-transcribe could not transcribe (MissingSTTKey); using parakeet:v3 on this computer
+push to talk: No key for OpenAI speech. See Settings. No key for OpenAI speech to text. Add it in Settings > Models, or pick a speech model on this Mac in Settings > Voice. You can still type.
+=========================== short test summary info ===========================
+FAILED tests/test_speech_fallback.py::test_automatic_fallback_skips_a_model_that_cannot_start
+1 failed in 1.71s
+
+pr | exit 0
+.                                                                        [100%]
+1 passed in 1.42s
+
+Additional entry point check (Python 3.13.1)
+python probe.py
+stdout for both runs and final assertion if any
+
+before | exit 1
+Loaded: ['parakeet:v3'] audio: [('parakeet:v3', True, 24000, 'fr')] task starts: 1 client fallback: False
+Loaded: ['parakeet:v3'] audio: [] task starts: 0 client fallback: True
+Loaded: ['parakeet:v3'] audio: [] task starts: 0 client fallback: True
+AssertionError
+
+after | exit 0
+Loaded: ['parakeet:v3'] audio: [('parakeet:v3', True, 24000, 'fr')] task starts: 1 client fallback: False
+Loaded: ['parakeet:v3', 'whisper:small'] audio: [('whisper:small', True, 24000, 'fr')] task starts: 1 client fallback: False
+Loaded: ['parakeet:v3', 'whisper:small'] audio: [] task starts: 0 client fallback: True
+
+Expanded tests
+python -m pytest -o addopts= -q -p no:cacheprovider --tb=short -rs tests/test_speech_fallback.py tests/test_ptt_overlay_fits.py tests/test_local_speech.py tests/test_speech_worker.py tests/test_canary_language.py tests/test_voice_local.py tests/test_voice_missing_key.py tests/test_firstrun.py tests/test_server.py tests/test_audio_cli.py tests/test_local_planner_keeps_jobs_local_1220.py tests/test_hosted_services_disclosed_1250.py tests/test_protocol_spec.py
+
+Python 3.13.1
+...................s.................................................... [ 20%]
+..................ssss.................................................. [ 40%]
+...............ss...ssssssssss.......................................... [ 60%]
+........................................................................ [ 81%]
+...................................................................      [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_speech_fallback.py:243: no docs/PROTOCOL.md in this tree
+SKIPPED [1] tests\test_speech_worker.py:119: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:195: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:216: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:228: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [2] tests\test_voice_local.py:172: needs macOS say and afconvert
+SKIPPED [10] tests\test_voice_local.py:777: translated quick starts live in the dev repo docs/
+338 passed, 17 skipped in 33.16s
+
+Python 3.12.16
+...................s.................................................... [ 20%]
+..................ssss.................................................. [ 40%]
+...............ss...ssssssssss.......................................... [ 60%]
+........................................................................ [ 81%]
+...................................................................      [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_speech_fallback.py:243: no docs/PROTOCOL.md in this tree
+SKIPPED [1] tests\test_speech_worker.py:119: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:195: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:216: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [1] tests\test_speech_worker.py:228: the speech helper needs pass_fds; Windows loads the model in process
+SKIPPED [2] tests\test_voice_local.py:172: needs macOS say and afconvert
+SKIPPED [10] tests\test_voice_local.py:777: translated quick starts live in the dev repo docs/
+338 passed, 17 skipped in 29.87s
+
+ruff.exe check .
+All checks passed!
+
+ruff.exe format --check .
+589 files already formatted
+
+python.exe scripts/ci/gate.py conflicts
+conflicts: ok
+
+python.exe scripts/ci/gate.py leaks
+leaks: ok

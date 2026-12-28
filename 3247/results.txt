@@ -1,0 +1,142 @@
+Freefall issue #3247 | Windows 11 | offline
+Base 9c899c04a16f013cac4e5ec325580dcf4c4253e4 + tests/test_app_provider.py from patch
+Patch 2a8f6ef11c68d93226efca3c469f3b71b8b8777b
+
+Recorded test (Python 3.13.1, local paths and addresses omitted)
+python -m pytest -o addopts= -q --tb=short --no-header -p no:cacheprovider "tests/test_app_provider.py::test_offline_provider_source"
+
+main | exit 1
+FFFF                                                                     [100%]
+================================== FAILURES ===================================
+__________ test_offline_provider_source[None-False-built-in default] __________
+tests\test_app_provider.py:87: in test_offline_provider_source
+    assert cli.main(["doctor", "--provider-source"]) == 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\freefall\cli.py:2283: in main
+    args = build_parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[local path omitted]
+    self.error(msg)
+[local path omitted]
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+[local path omitted]
+    _sys.exit(status)
+E   SystemExit: 2
+---------------------------- Captured stderr call -----------------------------
+usage: freefall [-h] [--version]
+                {run,doctor,models,replay,bench,serve,speech-model,mcp,update,notes} ...
+freefall: error: unrecognized arguments: --provider-source
+_ test_offline_provider_source[provider = "ollama:private"-False-user config] _
+tests\test_app_provider.py:87: in test_offline_provider_source
+    assert cli.main(["doctor", "--provider-source"]) == 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\freefall\cli.py:2283: in main
+    args = build_parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[local path omitted]
+    self.error(msg)
+[local path omitted]
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+[local path omitted]
+    _sys.exit(status)
+E   SystemExit: 2
+---------------------------- Captured stderr call -----------------------------
+usage: freefall [-h] [--version]
+                {run,doctor,models,replay,bench,serve,speech-model,mcp,update,notes} ...
+freefall: error: unrecognized arguments: --provider-source
+__________ test_offline_provider_source[None-True-FREEFALL_PROVIDER] __________
+tests\test_app_provider.py:87: in test_offline_provider_source
+    assert cli.main(["doctor", "--provider-source"]) == 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\freefall\cli.py:2283: in main
+    args = build_parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[local path omitted]
+    self.error(msg)
+[local path omitted]
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+[local path omitted]
+    _sys.exit(status)
+E   SystemExit: 2
+---------------------------- Captured stderr call -----------------------------
+usage: freefall [-h] [--version]
+                {run,doctor,models,replay,bench,serve,speech-model,mcp,update,notes} ...
+freefall: error: unrecognized arguments: --provider-source
+_ test_offline_provider_source[provider = "ollama:private"-True-FREEFALL_PROVIDER (overrides user config)] _
+tests\test_app_provider.py:87: in test_offline_provider_source
+    assert cli.main(["doctor", "--provider-source"]) == 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\freefall\cli.py:2283: in main
+    args = build_parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[local path omitted]
+    self.error(msg)
+[local path omitted]
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+[local path omitted]
+    _sys.exit(status)
+E   SystemExit: 2
+---------------------------- Captured stderr call -----------------------------
+usage: freefall [-h] [--version]
+                {run,doctor,models,replay,bench,serve,speech-model,mcp,update,notes} ...
+freefall: error: unrecognized arguments: --provider-source
+=========================== short test summary info ===========================
+FAILED tests/test_app_provider.py::test_offline_provider_source[None-False-built-in default]
+FAILED tests/test_app_provider.py::test_offline_provider_source[provider = "ollama:private"-False-user config]
+FAILED tests/test_app_provider.py::test_offline_provider_source[None-True-FREEFALL_PROVIDER]
+FAILED tests/test_app_provider.py::test_offline_provider_source[provider = "ollama:private"-True-FREEFALL_PROVIDER (overrides user config)]
+4 failed in 0.94s
+
+pr | exit 0
+....                                                                     [100%]
+4 passed in 0.53s
+
+Additional entry point check (Python 3.13.1)
+python probe.py
+stdout for both runs and final assertion if any
+
+before | exit 1
+File and environment equal override hints: 0
+File and environment different override hints: 0
+Exit: 2 source:
+AssertionError
+
+after | exit 0
+File and environment equal override hints: 1
+File and environment different override hints: 1
+Exit: 0 source: Planner source: FREEFALL_PROVIDER (overrides --config)
+
+Expanded tests
+python -m pytest -o addopts= -q -p no:cacheprovider --tb=short -rs tests/test_app_provider.py tests/test_config_errors.py tests/test_config_path.py tests/test_config_validation.py tests/test_config_key_envs_3426.py tests/test_cwd_config_limits_3204.py tests/test_config_parity_fixture.py tests/test_firstrun.py tests/test_doctor_ping.py tests/test_doctor_redact_ping.py tests/test_doctor_selected_local.py tests/test_doctor_local_servers.py tests/test_local_planner_keeps_jobs_local_1220.py tests/test_hosted_services_disclosed_1250.py tests/test_cli_exact_flags.py tests/test_missing_key_544.py tests/test_protocol_spec.py
+
+Python 3.13.1
+.........................................................ss............. [ 25%]
+........................................................................ [ 50%]
+........................................................................ [ 75%]
+.....................................................................    [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_config_path.py:21: no character devices or FIFOs
+SKIPPED [1] tests\test_config_path.py:27: POSIX FIFOs
+283 passed, 2 skipped in 12.13s
+
+Python 3.12.16
+.........................................................ss............. [ 25%]
+........................................................................ [ 50%]
+........................................................................ [ 75%]
+.....................................................................    [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_config_path.py:21: no character devices or FIFOs
+SKIPPED [1] tests\test_config_path.py:27: POSIX FIFOs
+283 passed, 2 skipped in 10.66s
+
+ruff.exe check .
+All checks passed!
+
+ruff.exe format --check .
+589 files already formatted
+
+python.exe scripts/ci/gate.py conflicts
+conflicts: ok
+
+python.exe scripts/ci/gate.py leaks
+leaks: ok
