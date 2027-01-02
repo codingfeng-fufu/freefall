@@ -1204,6 +1204,11 @@ def test_correction_after_a_period_replaces_only_its_field(
         ("设计团队预算是430元。", "设计团队预算: 870元。", "设计团队预算是多少？"),
         ("我的差旅预算是280元。", "更正：我的差旅预算: 650元。", "我的差旅预算是多少？"),
         ("我们的项目代号是青松。", "项目代号: 海棠。", "项目代号是什么？"),
+        ("项目甲的负责人是陈明。", "项目甲负责人: 李华。", "项目甲的负责人是谁？"),
+        ("乙项目会议定在周一。", "乙项目会议时间: 周四。", "乙项目会议时间是周几？"),
+        ("营销例会定在上午九点。", "营销例会时间：下午三点。", "营销例会是几点？"),
+        ("项目丙支出上限是360元。", "项目丙支出上限: 870元。", "项目丙的支出上限是多少？"),
+        ("项目丁截止时间是周三。", "项目丁截止时间: 周六。", "项目丁截止时间是哪天？"),
         ("订单数据库使用 MySQL。", "更正一下，订单数据库: SQLite。", "订单数据库用什么？"),
         ("Our meeting is Monday.", "Actually, our meeting: Friday.", "When is our meeting?"),
         ("My travel budget is 270.", "My travel budget: 650.", "What is my travel budget?"),
@@ -1273,6 +1278,18 @@ def test_due_date_question_preserves_deadline_until_a_real_correction_is_purged(
     topic.append("Our project A due date: Sunday.", "ok")
     assert topic.purge("Sunday") == 1
     assert topic.recall.notes == []
+
+
+def test_purging_a_chinese_owner_correction_keeps_only_the_other_project():
+    topic = Conversation(max_turns=1)
+    topic.recall.enabled = True
+    topic.append("项目甲负责人是小周。项目乙负责人是小吴。", "ok")
+    topic.append("项目甲负责人: 谁", "ok")
+    assert topic.recall.notes == ["项目甲负责人是小周。", "项目乙负责人是小吴。"]
+    topic.append("更正：项目甲负责人: 小杨。", "ok")
+    assert topic.purge("小杨") == 1
+    topic.append("next", "ok")
+    assert topic.recall.notes == ["项目乙负责人是小吴。"]
 
 
 def test_paused_colon_correction_drops_the_old_note_without_learning_the_new_one():
